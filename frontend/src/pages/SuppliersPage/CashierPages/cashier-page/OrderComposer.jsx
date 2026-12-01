@@ -466,7 +466,7 @@ export default function OrderComposer({
 
             <div className={styles.deliveryFields}>
                 <label htmlFor="order-discount">
-                    {discountPercent ? `Скидка ${discountPercent}% от суммы` : "Скидка"}
+                    {discountPercent ? `Скидка ${discountPercent}% (без доставки)` : "Скидка"}
                     <span className={styles.discountRow}>
                         <span className={styles.inputWithUnit}>
                             <input
@@ -486,7 +486,7 @@ export default function OrderComposer({
                                 type="button"
                                 className={`${styles.discountPresetButton} ${discountPercent === 5 ? styles.discountPresetActive : ""}`}
                                 aria-pressed={discountPercent === 5}
-                                title={discountPercent === 5 ? "Убрать скидку 5%" : "Скидка 5% от суммы заказа"}
+                                title={discountPercent === 5 ? "Убрать скидку 5%" : "Скидка 5% от суммы заказа без доставки"}
                                 onClick={() => onDiscountPercentToggle(5)}
                             >
                                 5%

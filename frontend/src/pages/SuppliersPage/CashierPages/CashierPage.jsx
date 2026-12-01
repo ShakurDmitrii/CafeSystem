@@ -1524,8 +1524,9 @@ ${reportText}
     const grossOrderAmount = orderItemsTotal
         + consumableSurchargeTotal
         + (orderType ? Number(deliveryCost || 0) : 0);
+    // Процентная скидка считается от позиций и доплат, без доставки.
     const effectiveDiscountAmount = discountPercent
-        ? percentOfAmount(grossOrderAmount, discountPercent)
+        ? percentOfAmount(orderItemsTotal + consumableSurchargeTotal, discountPercent)
         : discountAmount;
     const appliedDiscount = Math.min(Math.max(0, Number(effectiveDiscountAmount || 0)), grossOrderAmount);
     const totalOrderAmount = Math.round((grossOrderAmount - appliedDiscount) * 100) / 100;
