@@ -657,64 +657,96 @@ export default function CashierPage() {
                 ? report.workers.join(", ")
                 : "Не указаны";
 
-            const lines = [];
-            lines.push("Z-ОТЧЕТ");
-            lines.push(`Дата: ${report.date || "-"}`);
-            lines.push(`Смена №: ${report.shiftId}`);
-            lines.push(`Начало: ${report.startTime || "-"}`);
-            lines.push(`Конец: ${report.endTime || "-"}`);
-            lines.push(`Работники: ${workers}`);
-            lines.push("");
-            lines.push("ЗАКАЗЫ:");
+            const money = (value) => `${formatTicketMoney(value)} ₽`;
+            const row = (label, value, { size = 14, weight = 700, top = 3 } = {}) => `
+                <div style="display:flex;justify-content:space-between;align-items:baseline;gap:6px;margin-top:${top}px;font-size:${size}px;font-weight:${weight};line-height:1.25;">
+                    <span style="word-break:break-word;">${escapeHtml(label)}</span>
+                    <span style="white-space:nowrap;text-align:right;">${escapeHtml(String(value))}</span>
+                </div>
+            `;
+            const text = (value, { size = 14, weight = 700, top = 3, align = "left" } = {}) => `
+                <div style="margin-top:${top}px;font-size:${size}px;font-weight:${weight};line-height:1.25;text-align:${align};word-break:break-word;">${escapeHtml(value)}</div>
+            `;
+            const divider = (style = "solid") => `<div style="margin:6px 0;border-top:1px ${style} #000;"></div>`;
 
-            (report.orders || []).forEach((order) => {
-                lines.push(
-                    `Заказ #${order.orderId} | ${order.isDelivery ? "Доставка" : "По месту"} | `
-                    + `Оплата: ${order.paymentType || "-"} | Сумма: ${Number(order.orderAmount || 0).toFixed(2)} ₽`
-                );
-                (order.items || []).forEach((item) => {
-                    lines.push(
-                        `  - ${item.dishName}: ${item.qty} x ${Number(item.price || 0).toFixed(2)} = ${Number(item.sum || 0).toFixed(2)} ₽`
-                    );
-                });
-                if (Number(order.deliveryExpense || 0) > 0) {
-                    lines.push(`    Доставка: ${Number(order.deliveryExpense).toFixed(2)} ₽`);
-                }
+            const orderBlocks = (report.orders || []).map((order) => {
+                const items = (order.items || []).map((item) => `
+                    <div style="margin-top:3px;">
+                        ${text(item.dishName || "Позиция", { size: 13, top: 0 })}
+                        ${row(`${item.qty} x ${formatTicketMoney(item.price)}`, money(item.sum), { size: 13, weight: 600, top: 0 })}
+                    </div>
+                `).join("");
                 const debtMark = describeDebt(order);
-                if (debtMark) {
-                    lines.push(`    ${debtMark}`);
-                }
-                lines.push("");
-            });
+                return `
+                    <div style="padding:5px 0;border-bottom:1px dashed #000;">
+                        ${row(`Заказ #${order.orderId}`, money(order.orderAmount), { size: 15, weight: 900, top: 0 })}
+                        ${text(`${order.isDelivery ? "Доставка" : "По месту"} · Оплата: ${order.paymentType || "-"}`, { size: 13, top: 1 })}
+                        ${items}
+                        ${Number(order.deliveryExpense || 0) > 0 ? row("Доставка", money(order.deliveryExpense), { size: 13 }) : ""}
+                        ${debtMark ? text(debtMark, { size: 13, weight: 800 }) : ""}
+                    </div>
+                `;
+            }).join("");
 
-            lines.push("ИТОГИ:");
-            lines.push(`Заказов: ${report.totals?.ordersCount ?? 0}`);
-            lines.push(`Оплачено: ${report.totals?.paidOrdersCount ?? 0}`);
-            lines.push(`Не оплачено: ${report.totals?.unpaidOrdersCount ?? 0}`);
-            lines.push(`Позиции блюд (шт): ${report.totals?.dishesCount ?? 0}`);
-            lines.push(`Сумма по блюдам: ${Number(report.totals?.itemsAmount || 0).toFixed(2)} ₽`);
-            lines.push(`Траты на доставку: ${Number(report.totals?.deliveryExpense || 0).toFixed(2)} ₽`);
-            lines.push(`Общая выручка: ${Number(report.totals?.revenue || 0).toFixed(2)} ₽`);
-            lines.push(`Неоплаченная сумма: ${Number(report.totals?.unpaidAmount || 0).toFixed(2)} ₽`);
-            if (Number(report.totals?.debtOrdersCount || 0) > 0) {
-                lines.push(`В долг: ${Number(report.totals?.debtAmount || 0).toFixed(2)} ₽`);
-                lines.push(`  из них погашено: ${Number(report.totals?.debtRepaidAmount || 0).toFixed(2)} ₽`);
-                lines.push(`  остаток долга: ${Number(report.totals?.debtOutstandingAmount || 0).toFixed(2)} ₽`);
-            }
-            lines.push(`Себестоимость: ${Number(report.totals?.cost || 0).toFixed(2)} ₽`);
-            lines.push(`Расходы смены: ${Number(report.totals?.expenses || 0).toFixed(2)} ₽`);
-            lines.push(`Прибыль: ${Number(report.totals?.profit || 0).toFixed(2)} ₽`);
+            const totals = report.totals || {};
+            const hasDebt = Number(totals.debtOrdersCount || 0) > 0;
+            const totalsRows = [
+                row("Заказов", totals.ordersCount ?? 0),
+                row("Оплачено", totals.paidOrdersCount ?? 0),
+                row("Не оплачено", totals.unpaidOrdersCount ?? 0),
+                row("Позиции блюд (шт)", totals.dishesCount ?? 0),
+                row("Сумма по блюдам", money(totals.itemsAmount)),
+                row("Траты на доставку", money(totals.deliveryExpense)),
+                row("Общая выручка", money(totals.revenue), { size: 16, weight: 900, top: 5 }),
+                row("Неоплаченная сумма", money(totals.unpaidAmount)),
+                hasDebt ? row("В долг", money(totals.debtAmount)) : "",
+                hasDebt ? row("· из них погашено", money(totals.debtRepaidAmount), { size: 13 }) : "",
+                hasDebt ? row("· остаток долга", money(totals.debtOutstandingAmount), { size: 13 }) : "",
+                row("Себестоимость", money(totals.cost)),
+                row("Расходы смены", money(totals.expenses)),
+                row("Прибыль", money(totals.profit), { size: 16, weight: 900, top: 5 }),
+            ].join("");
 
-            const reportText = escapeHtml(lines.join("\n"));
+            const title = `Z-Отчет смены ${report.shiftId}`;
             await openPrintDocument({
-                title: `Z-Отчет смены ${report.shiftId}`,
-                width: 800,
+                title,
+                width: 420,
                 height: 900,
                 html: `
                 <html>
-                  <head><title>Z-Отчет смены ${report.shiftId}</title></head>
-                  <body style="font-family: Consolas, monospace; white-space: pre-wrap; padding: 16px;">
-${reportText}
+                  <head>
+                    <meta charset="UTF-8" />
+                    <title>${escapeHtml(title)}</title>
+                    <style>
+                      @page { size: 58mm auto; margin: 0; }
+                      * { box-sizing: border-box; }
+                      body {
+                        margin: 0;
+                        width: 58mm;
+                        padding: 2mm 1.5mm;
+                        font-family: Arial, 'DejaVu Sans', sans-serif;
+                        font-weight: 600;
+                        color: #111;
+                        background: #fff;
+                        -webkit-font-smoothing: none;
+                        text-rendering: geometricPrecision;
+                      }
+                    </style>
+                  </head>
+                  <body>
+                    ${text("Z-ОТЧЕТ", { size: 22, weight: 900, top: 0, align: "center" })}
+                    ${divider()}
+                    ${row("Дата", report.date || "-")}
+                    ${row("Смена №", report.shiftId)}
+                    ${row("Начало", report.startTime || "-")}
+                    ${row("Конец", report.endTime || "-")}
+                    ${text(`Работники: ${workers}`)}
+                    ${divider()}
+                    ${text("ЗАКАЗЫ", { size: 15, weight: 900, top: 0 })}
+                    ${orderBlocks || text("Заказов нет")}
+                    ${divider()}
+                    ${text("ИТОГИ", { size: 15, weight: 900, top: 0 })}
+                    ${totalsRows}
                   </body>
                 </html>
                 `
@@ -1397,8 +1429,8 @@ ${reportText}
                         <div style="margin-top:4px;font-size:14px;font-weight:700;">Оплата: ${escapeHtml(paymentLabel)}</div>
                         ${paymentRaw === "cash" && order.cashReceived != null ? `<div style="margin-top:4px;font-size:14px;font-weight:700;">Получено: ${escapeHtml(formatTicketMoney(order.cashReceived))} ₽</div>` : ""}
                         ${paymentRaw === "cash" && order.cashChange != null ? `<div style="margin-top:4px;font-size:14px;font-weight:900;">Сдача: ${escapeHtml(formatTicketMoney(order.cashChange))} ₽</div>` : ""}
-                        ${contactPhone ? `<div style="margin-top:6px;font-size:14px;font-weight:700;word-break:break-word;">Телефон: ${escapeHtml(contactPhone)}</div>` : ""}
-                        ${contactAddress ? `<div style="margin-top:4px;font-size:14px;font-weight:700;word-break:break-word;">Адрес: ${escapeHtml(contactAddress)}</div>` : ""}
+                        ${contactPhone ? `<div style="margin-top:8px;font-size:19px;font-weight:900;line-height:1.25;word-break:break-word;">Телефон: ${escapeHtml(contactPhone)}</div>` : ""}
+                        ${contactAddress ? `<div style="margin-top:6px;font-size:19px;font-weight:900;line-height:1.25;word-break:break-word;">Адрес: ${escapeHtml(contactAddress)}</div>` : ""}
                     </div>
                 </body>
             </html>
