@@ -16,6 +16,7 @@ import { openAppWindow, openPrintDocument } from "../../../utils/desktopWindows"
 import {
     buildReadyAtValue,
     getOrderEditBlockReason,
+    percentOfAmount,
     splitReadyAt,
     toDateInputValue,
     toTimeInputValue
@@ -122,6 +123,8 @@ export default function CashierPage() {
     const skipPhoneSyncRef = useRef(false);
     const [deliveryCost, setDeliveryCost] = useState(0);
     const [discountAmount, setDiscountAmount] = useState(0);
+    // Скидка в процентах (например, 5): пока включена, сумма скидки пересчитывается от суммы заказа.
+    const [discountPercent, setDiscountPercent] = useState(null);
     const [paymentType, setPaymentType] = useState(""); // "" (не выбрано) | cash | transfer | unpaid
     const [deliveryPhone, setDeliveryPhone] = useState("");
     const [deliveryAddress, setDeliveryAddress] = useState("");
@@ -862,6 +865,7 @@ ${reportText}
         setOrderType(false);
         setDeliveryCost(0);
         setDiscountAmount(0);
+        setDiscountPercent(null);
         setPaymentType("");
         setDeliveryPhone("");
         setDeliveryAddress("");
@@ -952,6 +956,7 @@ ${reportText}
         setOrderType(Boolean(fresh.type));
         setDeliveryCost(Number(fresh.deliveryCost || 0));
         setDiscountAmount(Number(fresh.discountAmount || 0));
+        setDiscountPercent(null);
         setDeliveryPhone(fresh.deliveryPhone || "");
         setDeliveryAddress(fresh.deliveryAddress || "");
         setSelectedClient(client);
@@ -1519,7 +1524,10 @@ ${reportText}
     const grossOrderAmount = orderItemsTotal
         + consumableSurchargeTotal
         + (orderType ? Number(deliveryCost || 0) : 0);
-    const appliedDiscount = Math.min(Math.max(0, Number(discountAmount || 0)), grossOrderAmount);
+    const effectiveDiscountAmount = discountPercent
+        ? percentOfAmount(grossOrderAmount, discountPercent)
+        : discountAmount;
+    const appliedDiscount = Math.min(Math.max(0, Number(effectiveDiscountAmount || 0)), grossOrderAmount);
     const totalOrderAmount = Math.round((grossOrderAmount - appliedDiscount) * 100) / 100;
     const orderItemsForApi = expandOrderItemsForApi(currentOrderItems);
 
@@ -1650,9 +1658,21 @@ ${reportText}
                         consumableSurchargeTotal={consumableSurchargeTotal}
                         itemsTotal={orderItemsTotal}
                         total={totalOrderAmount}
-                        discountAmount={discountAmount}
+                        discountAmount={effectiveDiscountAmount}
                         appliedDiscount={appliedDiscount}
-                        onDiscountChange={(value) => setDiscountAmount(Math.max(0, Number(value || 0)))}
+                        discountPercent={discountPercent}
+                        onDiscountChange={(value) => {
+                            setDiscountPercent(null);
+                            setDiscountAmount(Math.max(0, Number(value || 0)));
+                        }}
+                        onDiscountPercentToggle={(percent) => {
+                            if (discountPercent === percent) {
+                                setDiscountPercent(null);
+                                setDiscountAmount(0);
+                            } else {
+                                setDiscountPercent(percent);
+                            }
+                        }}
                         isLoading={isLoading}
                         requiresContactDetails={requiresContactDetails}
                         effectivePhone={effectivePhone}

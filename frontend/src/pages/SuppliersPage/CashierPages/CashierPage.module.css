@@ -708,6 +708,42 @@
     padding-right: 30px;
 }
 
+.discountRow {
+    display: flex;
+    align-items: stretch;
+    gap: 6px;
+}
+
+.discountRow > .inputWithUnit {
+    flex: 1;
+    min-width: 0;
+}
+
+.discountPresetButton {
+    flex: none;
+    min-width: 52px;
+    min-height: 42px;
+    padding: 0 10px;
+    border: 1px solid #cfded8;
+    border-radius: 9px;
+    color: var(--cash-deep);
+    background: white;
+    font-size: 14px;
+    font-weight: 800;
+    cursor: pointer;
+}
+
+.discountPresetButton:hover {
+    border-color: var(--cash-deep);
+}
+
+.discountPresetActive,
+.discountPresetActive:hover {
+    border-color: var(--cash-deep);
+    color: white;
+    background: var(--cash-deep);
+}
+
 .debtToggle {
     display: flex;
     grid-column: 1 / -1;
