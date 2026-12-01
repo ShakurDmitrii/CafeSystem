@@ -697,7 +697,7 @@ export default function CashierPage() {
                 row("Позиции блюд (шт)", totals.dishesCount ?? 0),
                 row("Сумма по блюдам", money(totals.itemsAmount)),
                 row("Траты на доставку", money(totals.deliveryExpense)),
-                row("Общая выручка", money(totals.revenue), { size: 16, weight: 900, top: 5 }),
+                row("Выручка (без доставки)", money(totals.revenue), { size: 16, weight: 900, top: 5 }),
                 row("Неоплаченная сумма", money(totals.unpaidAmount)),
                 hasDebt ? row("В долг", money(totals.debtAmount)) : "",
                 hasDebt ? row("· из них погашено", money(totals.debtRepaidAmount), { size: 13 }) : "",

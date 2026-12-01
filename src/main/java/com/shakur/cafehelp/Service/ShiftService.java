@@ -13,6 +13,7 @@ import jooqdata.tables.Orderdish;
 import jooqdata.tables.Person;
 import jooqdata.tables.Shift;
 import jooqdata.tables.Shiftperson;
+import jooqdata.tables.records.OrderRecord;
 import jooqdata.tables.records.ShiftRecord;
 import org.jooq.Field;
 import org.jooq.DSLContext;
@@ -224,6 +225,31 @@ public class ShiftService {
         return result;
     }
 
+    // Сумма заказа = позиции + доплаты за упаковку + доставка − скидка.
+    private static double deliveryExpense(
+            boolean isDelivery, double orderAmount, double discountAmount, double itemsTotal, double surcharge
+    ) {
+        return isDelivery ? Math.max(0.0, orderAmount + discountAmount - itemsTotal - surcharge) : 0.0;
+    }
+
+    private Map<Integer, Double> loadDiscounts(List<Integer> orderIds) {
+        Map<Integer, Double> result = new HashMap<>();
+        if (orderIds == null || orderIds.isEmpty()) {
+            return result;
+        }
+        dsl.select(Order.ORDER.ORDERID, DISCOUNT_AMOUNT_FIELD)
+                .from(Order.ORDER)
+                .where(Order.ORDER.ORDERID.in(orderIds))
+                .fetch()
+                .forEach(row -> {
+                    BigDecimal discount = row.field(DISCOUNT_AMOUNT_FIELD) != null ? row.get(DISCOUNT_AMOUNT_FIELD) : null;
+                    if (discount != null) {
+                        result.put(row.get(Order.ORDER.ORDERID), discount.doubleValue());
+                    }
+                });
+        return result;
+    }
+
     private record ConsumableTotals(double surcharge, double cost) {
         static final ConsumableTotals NONE = new ConsumableTotals(0.0, 0.0);
     }
@@ -339,20 +365,7 @@ public class ShiftService {
                 orders.getValues(Order.ORDER.ORDERID)
         );
 
-        Double income = orders.stream()
-                .mapToDouble(order -> {
-                    Double amount = order.getAmount();
-                    if (amount != null && amount > 0) {
-                        return amount;
-                    }
-                    return itemsByOrderId.getOrDefault(order.getOrderid(), List.of()).stream()
-                            .mapToDouble(item -> {
-                                double price = item.price() != null ? item.price() : 0.0;
-                                return price * item.qty();
-                            })
-                            .sum();
-                })
-                .sum();
+        Double income = paidIncome(orders, itemsByOrderId, consumablesByOrderId);
 
         Double totalCost = orders.stream()
                 .mapToDouble(order -> itemsByOrderId.getOrDefault(order.getOrderid(), List.of()).stream()
@@ -524,10 +537,9 @@ public class ShiftService {
             double discountAmount = orderRow.get(DISCOUNT_AMOUNT_FIELD) != null
                     ? orderRow.get(DISCOUNT_AMOUNT_FIELD).doubleValue()
                     : 0.0;
-            // Сумма заказа = позиции + доплаты за упаковку + доставка − скидка.
-            double deliveryExpense = isDelivery
-                    ? Math.max(0.0, orderAmount + discountAmount - itemsTotal - consumables.surcharge())
-                    : 0.0;
+            double deliveryExpense = deliveryExpense(
+                    isDelivery, orderAmount, discountAmount, itemsTotal, consumables.surcharge()
+            );
             boolean currentlyPaid = Boolean.TRUE.equals(orderRow.get(IS_PAID_FIELD));
             LocalDateTime paidAt = orderRow.get(PAID_AT_FIELD);
             boolean isPaid = currentlyPaid && (
@@ -538,7 +550,8 @@ public class ShiftService {
 
             if (isPaid) {
                 paidOrdersCount++;
-                totalRevenue += orderAmount;
+                // Деньги за доставку уходят курьеру, поэтому в выручку не входят.
+                totalRevenue += orderAmount - deliveryExpense;
                 totalCost += orderCost;
             } else {
                 unpaidOrdersCount++;
@@ -660,13 +673,41 @@ public class ShiftService {
     }
 
     private Double currentPaidIncome(int shiftId) {
-        BigDecimal income = dsl.select(DSL.coalesce(DSL.sum(Order.ORDER.AMOUNT), 0.0).cast(BigDecimal.class))
-                .from(Order.ORDER)
+        var orders = dsl.selectFrom(Order.ORDER)
                 .where(Order.ORDER.SHIFTID.eq(shiftId))
                 .and(ORDER_CANCELLED_AT.isNull())
                 .and(IS_PAID_FIELD.eq(true))
-                .fetchOne(0, BigDecimal.class);
-        return income != null ? income.doubleValue() : 0.0;
+                .fetch();
+        List<Integer> orderIds = orders.getValues(Order.ORDER.ORDERID);
+        return paidIncome(orders, loadOrderLineItems(orderIds), loadConsumableTotals(orderIds));
+    }
+
+    private double paidIncome(
+            org.jooq.Result<OrderRecord> orders,
+            Map<Integer, List<OrderLineItem>> itemsByOrderId,
+            Map<Integer, ConsumableTotals> consumablesByOrderId
+    ) {
+        Map<Integer, Double> discountsByOrderId = loadDiscounts(orders.getValues(Order.ORDER.ORDERID));
+
+        // Деньги за доставку уходят курьеру, поэтому в доход смены не входят.
+        return orders.stream()
+                .mapToDouble(order -> {
+                    double itemsTotal = itemsByOrderId.getOrDefault(order.getOrderid(), List.of()).stream()
+                            .mapToDouble(item -> (item.price() != null ? item.price() : 0.0) * item.qty())
+                            .sum();
+                    Double amount = order.getAmount();
+                    if (amount == null || amount <= 0) {
+                        return itemsTotal;
+                    }
+                    return amount - deliveryExpense(
+                            Boolean.TRUE.equals(order.getType()),
+                            amount,
+                            discountsByOrderId.getOrDefault(order.getOrderid(), 0.0),
+                            itemsTotal,
+                            consumablesByOrderId.getOrDefault(order.getOrderid(), ConsumableTotals.NONE).surcharge()
+                    );
+                })
+                .sum();
     }
 
     private LinkedHashSet<Integer> normalizeWorkerIds(ShiftDTO dto) {

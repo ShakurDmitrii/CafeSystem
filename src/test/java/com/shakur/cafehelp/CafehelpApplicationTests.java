@@ -1637,6 +1637,28 @@ class CafehelpApplicationTests {
     }
 
     @Test
+    void deliveryMoneyIsExcludedFromShiftRevenueAndIncome() {
+        OrderFixture fixture = createOrderFixture(20.0, 3.0);
+        OrderDTO delivery = orderRequest(fixture.shiftId(), fixture.dishId(), true);
+        delivery.setType(true);
+        delivery.setAmount(null);
+        delivery.setDeliveryCost(150.0);
+        OrderDTO created = orderService.createOrder(delivery);
+
+        @SuppressWarnings("unchecked")
+        var totals = (java.util.Map<String, Object>) shiftService
+                .buildZReport(fixture.shiftId())
+                .get("totals");
+        double itemsAmount = (Double) totals.get("itemsAmount");
+        assertThat(created.getAmount()).isEqualTo(itemsAmount + 150.0);
+        assertThat((Double) totals.get("deliveryExpense")).isEqualTo(150.0);
+        assertThat((Double) totals.get("revenue")).isEqualTo(itemsAmount);
+
+        ShiftRecord closed = shiftService.closeShift(fixture.shiftId(), BigDecimal.ZERO);
+        assertThat(closed.getIncome()).isEqualTo(itemsAmount);
+    }
+
+    @Test
     void orderAmountAndClosedShiftReportUseServerFinancialSnapshot() {
         OrderFixture fixture = createOrderFixture(10.0, 3.0);
         OrderDTO request = orderRequest(fixture.shiftId(), fixture.dishId(), true);
