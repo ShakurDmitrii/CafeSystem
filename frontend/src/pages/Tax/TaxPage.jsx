@@ -140,6 +140,10 @@ function StatusSummary({ values }) {
 
 function ReceiptDialog({ loading, receipt, dispatchReady, sending, onClose, onSend }) {
     const dialogRef = useRef(null);
+    // Храним актуальный onClose в ref, чтобы эффект фокуса не перезапускался
+    // при каждом ререндере родителя (иначе фокус уходит из поля ввода).
+    const onCloseRef = useRef(onClose);
+    onCloseRef.current = onClose;
 
     useEffect(() => {
         const previousFocus = document.activeElement;
@@ -155,7 +159,7 @@ function ReceiptDialog({ loading, receipt, dispatchReady, sending, onClose, onSe
         const handleKeyDown = (event) => {
             if (event.key === "Escape") {
                 event.preventDefault();
-                onClose();
+                onCloseRef.current?.();
                 return;
             }
             if (event.key !== "Tab" || !dialog) return;
@@ -178,7 +182,7 @@ function ReceiptDialog({ loading, receipt, dispatchReady, sending, onClose, onSe
             document.body.style.overflow = previousOverflow;
             previousFocus?.focus?.();
         };
-    }, [onClose]);
+    }, []);
 
     const orderId = receipt?.orderId;
 
