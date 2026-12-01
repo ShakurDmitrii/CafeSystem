@@ -82,6 +82,10 @@ export default function DishPickerModal({
     const [search, setSearch] = useState("");
     const titleId = useId();
     const modalRef = useRef(null);
+    // Храним актуальный onClose в ref, чтобы эффект фокуса не перезапускался
+    // при каждом ререндере родителя (иначе фокус уходит из поля ввода).
+    const onCloseRef = useRef(onClose);
+    onCloseRef.current = onClose;
 
     useEffect(() => {
         if (!isOpen) return;
@@ -103,7 +107,7 @@ export default function DishPickerModal({
         const handleKeyDown = (event) => {
             if (event.key === "Escape") {
                 event.preventDefault();
-                onClose?.();
+                onCloseRef.current?.();
                 return;
             }
             if (event.key !== "Tab" || !modal) return;
@@ -127,7 +131,7 @@ export default function DishPickerModal({
             document.body.style.overflow = previousOverflow;
             previousFocus?.focus?.();
         };
-    }, [isOpen, onClose]);
+    }, [isOpen]);
 
     const catalogItems = useMemo(() => {
         const dishItems = dishes.map((dish) => ({
