@@ -1641,8 +1641,8 @@ class CafehelpApplicationTests {
         OrderFixture fixture = createOrderFixture(20.0, 3.0);
         OrderDTO delivery = orderRequest(fixture.shiftId(), fixture.dishId(), true);
         delivery.setType(true);
-        delivery.setAmount(null);
-        delivery.setDeliveryCost(150.0);
+        // Касса присылает итог к оплате: блюдо 20 ₽ + доставка 150 ₽.
+        delivery.setAmount(170.0);
         OrderDTO created = orderService.createOrder(delivery);
 
         @SuppressWarnings("unchecked")
