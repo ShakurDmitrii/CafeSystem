@@ -160,7 +160,9 @@ public class PersonService {
         }
 
         record.setName(dto.name.trim());
-        record.setSalaryperday(dto.salaryPerDay != null ? dto.salaryPerDay : BigDecimal.ZERO);
+        if (dto.salaryPerDay != null) {
+            record.setSalaryperday(dto.salaryPerDay);
+        }
         record.store();
 
         PersonDTO response = new PersonDTO();

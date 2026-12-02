@@ -188,7 +188,7 @@ export default function PrintConsignmentNotePage() {
                 </div>
                 <div className={styles.stateActions}>
                     <button type="button" onClick={loadDocument}>Повторить загрузку</button>
-                    <Link to="/consigment">Вернуться в журнал</Link>
+                    <Link to="/consignment-notes">Вернуться в журнал</Link>
                 </div>
             </div>
         );
@@ -206,7 +206,7 @@ export default function PrintConsignmentNotePage() {
                     </p>
                 </div>
                 <div className={styles.headerActions}>
-                    <Link className={styles.secondaryLink} to="/consigment">
+                    <Link className={styles.secondaryLink} to="/consignment-notes">
                         Вернуться в журнал
                     </Link>
                     <button

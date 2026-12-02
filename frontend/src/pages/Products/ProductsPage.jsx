@@ -3,6 +3,7 @@ import {
     useDeferredValue,
     useEffect,
     useMemo,
+    useRef,
     useState
 } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -26,14 +27,6 @@ const UNIT_PRESETS = {
     l: { baseUnit: "ml", unitFactor: "1000" },
     pcs: { baseUnit: "pcs", unitFactor: "1" }
 };
-
-const UNIT_OPTIONS = [
-    { value: "g", label: "Граммы (g)" },
-    { value: "kg", label: "Килограммы (kg)" },
-    { value: "ml", label: "Миллилитры (ml)" },
-    { value: "l", label: "Литры (l)" },
-    { value: "pcs", label: "Штуки (pcs)" }
-];
 
 const SORT_OPTIONS = new Set(["name_asc", "name_desc", "price_asc", "price_desc"]);
 
@@ -137,6 +130,9 @@ export default function ProductsPage() {
     const [saving, setSaving] = useState(false);
     const [uploadingImage, setUploadingImage] = useState(false);
     const [formError, setFormError] = useState("");
+    const editingProductIdRef = useRef(editingProductId);
+    editingProductIdRef.current = editingProductId;
+    const uploadSeqRef = useRef(0);
 
     const search = searchParams.get("q") ?? "";
     const requestedSort = searchParams.get("sort") ?? "name_asc";
@@ -307,6 +303,8 @@ export default function ProductsPage() {
     };
 
     const resetEditor = () => {
+        uploadSeqRef.current += 1;
+        setUploadingImage(false);
         setForm(createEmptyForm());
         setEditingProductId(null);
         setFormError("");
@@ -409,6 +407,8 @@ export default function ProductsPage() {
     const handleUploadImage = async (file) => {
         if (!file) return;
 
+        const targetProductId = editingProductIdRef.current;
+        const uploadId = ++uploadSeqRef.current;
         setUploadingImage(true);
         setFormError("");
 
@@ -422,6 +422,9 @@ export default function ProductsPage() {
                 body
             });
             const raw = await response.text();
+            if (uploadId !== uploadSeqRef.current || editingProductIdRef.current !== targetProductId) {
+                return;
+            }
             if (!response.ok) {
                 throw new Error(
                     getResponseMessage(raw, "Не удалось загрузить изображение.")
@@ -431,14 +434,21 @@ export default function ProductsPage() {
             const data = parseJsonSafe(raw);
             handleChange("imageUrl", data?.url || "");
         } catch (error) {
+            if (uploadId !== uploadSeqRef.current || editingProductIdRef.current !== targetProductId) {
+                return;
+            }
             console.error("Ошибка загрузки изображения продукта:", error);
             setFormError(error.message || "Не удалось загрузить изображение.");
         } finally {
-            setUploadingImage(false);
+            if (uploadId === uploadSeqRef.current) {
+                setUploadingImage(false);
+            }
         }
     };
 
     const startEditing = (product) => {
+        uploadSeqRef.current += 1;
+        setUploadingImage(false);
         setEditingProductId(product.productId);
         setFormError("");
         setStatusMessage("");
@@ -493,7 +503,6 @@ export default function ProductsPage() {
                     form={form}
                     suppliers={suppliers}
                     dishCategories={dishCategories}
-                    unitOptions={UNIT_OPTIONS}
                     editingProductId={editingProductId}
                     saving={saving}
                     uploadingImage={uploadingImage}

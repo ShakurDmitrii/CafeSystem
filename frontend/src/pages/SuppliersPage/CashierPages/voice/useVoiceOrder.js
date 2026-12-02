@@ -17,26 +17,10 @@ export function useVoiceOrder({ active, disabled, catalogByKey, setCartItems }) 
     const [error, setError] = useState(null);
     const [result, setResult] = useState(null);
     const [personCount, setPersonCount] = useState(null);
-    const recorder = useVoiceRecorder();
     const abortRef = useRef(null);
+    const finishingRef = useRef(null);
 
-    const reset = useCallback(() => {
-        abortRef.current?.abort();
-        abortRef.current = null;
-        recorder.cancel();
-        setPhase("idle");
-        setError(null);
-        setResult(null);
-        setPersonCount(null);
-    }, [recorder]);
-
-    useEffect(() => {
-        if (!active) reset();
-    }, [active, reset]);
-
-    const finishRecording = useCallback(async () => {
-        setPhase("processing");
-        const blob = await recorder.stop();
+    const processBlob = useCallback(async (blob) => {
         if (!blob) {
             setPhase("idle");
             setError("Запись оказалась пустой. Попробуйте ещё раз.");
@@ -47,50 +31,85 @@ export function useVoiceOrder({ active, disabled, catalogByKey, setCartItems }) 
         try {
             const draft = await requestVoiceDraft(blob, { signal: controller.signal });
             if (controller.signal.aborted) return;
-            setCartItems((current) => {
-                const applied = applyVoiceDraft(current, draft, catalogByKey);
-                setResult({
-                    transcript: applied.transcript,
-                    added: applied.added,
-                    ambiguous: applied.ambiguous,
-                    unrecognized: applied.unrecognized,
-                    personCount: applied.personCount
-                });
-                if (applied.personCount) setPersonCount(applied.personCount);
-                return applied.cartItems;
+            const summary = applyVoiceDraft([], draft, catalogByKey);
+            setCartItems((current) => applyVoiceDraft(current, draft, catalogByKey).cartItems);
+            setResult({
+                transcript: summary.transcript,
+                added: summary.added,
+                ambiguous: summary.ambiguous,
+                unrecognized: summary.unrecognized,
+                personCount: summary.personCount
             });
+            if (summary.personCount) setPersonCount(summary.personCount);
             setError(null);
         } catch (requestError) {
-            if (requestError?.name === "AbortError") return;
+            if (controller.signal.aborted || requestError?.name === "AbortError") return;
             setError(requestError?.message || "Не удалось распознать запись.");
         } finally {
-            if (abortRef.current === controller) abortRef.current = null;
-            setPhase("idle");
+            if (abortRef.current === controller) {
+                abortRef.current = null;
+                setPhase("idle");
+            }
         }
-    }, [recorder, catalogByKey, setCartItems]);
+    }, [catalogByKey, setCartItems]);
+
+    const finishRecording = useCallback(async (stopRecording) => {
+        if (finishingRef.current) return;
+        const recording = stopRecording();
+        finishingRef.current = recording;
+        setPhase("processing");
+        const blob = await recording;
+        if (finishingRef.current !== recording) return;
+        try {
+            await processBlob(blob);
+        } finally {
+            if (finishingRef.current === recording) finishingRef.current = null;
+        }
+    }, [processBlob]);
+
+    const { start, stop, cancel: cancelRecording } = useVoiceRecorder({ onAutoStop: finishRecording });
+
+    const cancel = useCallback(() => {
+        finishingRef.current = null;
+        abortRef.current?.abort();
+        abortRef.current = null;
+        cancelRecording();
+        setPhase("idle");
+    }, [cancelRecording]);
+
+    const reset = useCallback(() => {
+        cancel();
+        setError(null);
+        setResult(null);
+        setPersonCount(null);
+    }, [cancel]);
+
+    useEffect(() => {
+        if (!active) reset();
+    }, [active, reset]);
+
+    useEffect(() => () => {
+        finishingRef.current = null;
+        abortRef.current?.abort();
+    }, []);
 
     const toggle = useCallback(async () => {
         if (disabled || !supported) return;
         if (phase === "processing") return;
         if (phase === "recording") {
-            await finishRecording();
+            await finishRecording(stop);
             return;
         }
         setError(null);
         setResult(null);
         try {
-            await recorder.start();
+            await start();
             setPhase("recording");
         } catch (startError) {
             setError(startError?.message || "Не удалось включить микрофон.");
             setPhase("idle");
         }
-    }, [disabled, supported, phase, finishRecording, recorder]);
-
-    const cancel = useCallback(() => {
-        recorder.cancel();
-        setPhase("idle");
-    }, [recorder]);
+    }, [disabled, supported, phase, finishRecording, start, stop]);
 
     useVoiceHotkey({
         enabled: active && supported,

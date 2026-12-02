@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { API_BASE_URL } from "../../../auth";
 import styles from "./ClientsPage.module.css";
@@ -53,6 +53,8 @@ export default function ClientsPage() {
     const [message, setMessage] = useState(null);
     const [newClient, setNewClient] = useState({ fullName: "", number: "" });
     const [searchQuery, setSearchQuery] = useState(searchParams.get("q") || "");
+    const profileRequestSeqRef = useRef(0);
+    const selectedClientIdRef = useRef(null);
 
     const updateUrl = (updates) => {
         setSearchParams((current) => {
@@ -100,34 +102,44 @@ export default function ClientsPage() {
     }, []);
 
     const loadClientProfile = async (clientId) => {
+        if (selectedClientIdRef.current !== clientId) return;
+        const requestId = ++profileRequestSeqRef.current;
         setClientOrdersLoading(true);
         try {
             const [dishesData, ordersData] = await Promise.all([
                 fetch(`${API_CLIENTS}/${clientId}/dishes`).then(readJson),
                 fetch(`${API_ORDERS}/client/${clientId}`).then(readJson)
             ]);
+            if (requestId !== profileRequestSeqRef.current) return;
             setClientDishes(Array.isArray(dishesData) ? dishesData : []);
             const sortedOrders = Array.isArray(ordersData) ? [...ordersData] : [];
             sortedOrders.sort((left, right) => getOrderTimestamp(right) - getOrderTimestamp(left));
             setClientOrders(sortedOrders);
         } catch (error) {
+            if (requestId !== profileRequestSeqRef.current) return;
             console.error("Ошибка загрузки профиля клиента:", error);
             setClientDishes([]);
             setClientOrders([]);
             setMessage({ type: "error", text: "Часть данных гостя не загрузилась. Попробуйте открыть профиль ещё раз." });
         } finally {
-            setClientOrdersLoading(false);
+            if (requestId === profileRequestSeqRef.current) {
+                setClientOrdersLoading(false);
+            }
         }
     };
 
     const selectView = (view) => {
+        selectedClientIdRef.current = null;
+        profileRequestSeqRef.current += 1;
         setViewMode(view);
         setSelectedClient(null);
+        setClientOrdersLoading(false);
         setMessage(null);
         updateUrl({ view: view === "duty" ? "duty" : "" });
     };
 
     const handleClientSelect = (client) => {
+        selectedClientIdRef.current = client.clientId;
         setSelectedClient(client);
         setViewMode("details");
         setVkLinkCode(null);
@@ -184,9 +196,7 @@ export default function ClientsPage() {
 
     const refreshDebtData = async (clientId) => {
         await Promise.all([loadDutyClients(), loadClients()]);
-        if (selectedClient?.clientId === clientId) {
-            await loadClientProfile(clientId);
-        }
+        await loadClientProfile(clientId);
     };
 
     const markAllDutyAsPaid = async (clientId) => {
@@ -208,7 +218,7 @@ export default function ClientsPage() {
         const amount = Number(paymentAmount);
         if (!Number.isFinite(amount) || amount <= 0) {
             setMessage({ type: "error", text: "Введите сумму платежа больше нуля." });
-            return;
+            return false;
         }
         setMessage(null);
         try {
@@ -226,9 +236,11 @@ export default function ClientsPage() {
                     ? `Долг по заказу #${orderId} погашен.`
                     : `Платёж ${formatMoney(data?.amount)} принят. Остаток: ${formatMoney(data?.remainingAmount)}.`
             });
+            return true;
         } catch (error) {
             console.error("Ошибка списания заказа:", error);
             setMessage({ type: "error", text: `Не удалось закрыть заказ: ${error.message}` });
+            return false;
         }
     };
 

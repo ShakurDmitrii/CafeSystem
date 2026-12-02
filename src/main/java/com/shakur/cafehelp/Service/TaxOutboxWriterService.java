@@ -1,7 +1,9 @@
 package com.shakur.cafehelp.Service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.shakur.cafehelp.DTO.DebtPaymentDTO;
 import com.shakur.cafehelp.config.BusinessTimeProvider;
 import org.jooq.DSLContext;
 import org.jooq.Field;
@@ -15,6 +17,7 @@ import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -22,6 +25,7 @@ import static jooqdata.tables.Order.ORDER;
 
 @Service
 public class TaxOutboxWriterService {
+    private static final String DEBT_PAYMENT_EVENT = "debt_payment";
     private static final Field<Boolean> IS_PAID = DSL.field(DSL.name("is_paid"), Boolean.class);
     private static final Field<String> PAYMENT_TYPE = DSL.field(DSL.name("payment_type"), String.class);
     private static final Field<LocalDateTime> CANCELLED_AT = DSL.field(DSL.name("cancelled_at"), LocalDateTime.class);
@@ -99,7 +103,46 @@ public class TaxOutboxWriterService {
         payload.put("operationType", "sale");
 
         String eventKey = buildEventKey(orderId);
+        if (forcePending) {
+            JSONB debtPayment = dsl.select(PAYLOAD_JSON)
+                    .from(TAX_OUTBOX)
+                    .where(EVENT_KEY.eq(eventKey))
+                    .and(EVENT_TYPE.eq(DEBT_PAYMENT_EVENT))
+                    .fetchOne(PAYLOAD_JSON);
+            if (debtPayment != null) {
+                Map<String, Object> paymentPayload = readPayload(debtPayment);
+                LocalDate paymentDate = LocalDate.parse((String) paymentPayload.get("orderDate"));
+                return storeEvent(orderId, DEBT_PAYMENT_EVENT, eventKey, paymentPayload, true, paymentDate);
+            }
+        }
         return storeEvent(orderId, eventType, eventKey, payload, forcePending, effectiveDate);
+    }
+
+    public EnqueueResult enqueueDebtPayment(DebtPaymentDTO payment, Integer shiftId) {
+        LocalDate paymentDate = payment.createdAt().toLocalDate();
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("orderId", payment.orderId());
+        payload.put("shiftId", shiftId);
+        payload.put("debtPaymentId", payment.paymentId());
+        payload.put("orderDate", paymentDate.toString());
+        payload.put("createdAt", payment.createdAt().toString());
+        payload.put("paidAt", payment.createdAt().toString());
+        payload.put("paymentType", payment.paymentType());
+        payload.put("total", payment.amount());
+        payload.put("items", List.of(Map.of(
+                "name", "Погашение долга по заказу №" + payment.orderId(),
+                "quantity", 1,
+                "price", payment.amount(),
+                "sum", payment.amount()
+        )));
+        payload.put("source", "debt-payment");
+        payload.put("operationType", "sale");
+
+        // Последний платёж занимает штатный ключ заказа, используемый сверкой и повторной отправкой.
+        String eventKey = payment.fullyPaid()
+                ? buildEventKey(payment.orderId())
+                : "order:" + payment.orderId() + ":debt-payment:" + payment.paymentId();
+        return storeEvent(payment.orderId(), DEBT_PAYMENT_EVENT, eventKey, payload, false, paymentDate);
     }
 
     public EnqueueResult enqueueRefund(
@@ -122,31 +165,67 @@ public class TaxOutboxWriterService {
         if (order == null || order.get(CANCELLED_AT) == null) {
             throw new IllegalStateException("Заказ " + orderId + " не найден или не отменён");
         }
+        if (!Boolean.TRUE.equals(order.get(IS_PAID))) {
+            throw new IllegalStateException("Возврат возможен только для оплаченного заказа");
+        }
+
+        var payments = dsl.select(EVENT_KEY, PAYLOAD_JSON)
+                .from(TAX_OUTBOX)
+                .where(AGGREGATE_TYPE.eq("order"))
+                .and(AGGREGATE_ID.eq(orderId))
+                .and(EVENT_TYPE.eq(DEBT_PAYMENT_EVENT))
+                .orderBy(OUTBOX_ID.asc())
+                .fetch();
+        EnqueueResult lastRefund = null;
+        for (var payment : payments) {
+            String saleKey = payment.get(EVENT_KEY);
+            String refundKey = saleKey.equals(buildEventKey(orderId))
+                    ? buildRefundEventKey(orderId)
+                    : saleKey + ":refund";
+            Map<String, Object> payload = readPayload(payment.get(PAYLOAD_JSON));
+            LocalDate paymentDate = LocalDate.parse((String) payload.get("orderDate"));
+            lastRefund = storeRefund(order, payload, payloadSource, saleKey, refundKey, paymentDate);
+        }
+        if (lastRefund != null) {
+            return lastRefund;
+        }
+
         String paymentType = order.get(PAYMENT_TYPE);
         String normalizedPayment = paymentType == null ? "" : paymentType.trim().toLowerCase(Locale.ROOT);
-        if (!Boolean.TRUE.equals(order.get(IS_PAID))
-                || !("cash".equals(normalizedPayment) || "transfer".equals(normalizedPayment))) {
+        if (!("cash".equals(normalizedPayment) || "transfer".equals(normalizedPayment))) {
             throw new IllegalStateException("Возврат возможен только для оплаченного заказа cash/transfer");
         }
 
         Map<String, Object> payload = new LinkedHashMap<>();
         if (basePayload != null) payload.putAll(basePayload);
-        payload.put("orderDate", order.get(ORDER.DATE) != null ? order.get(ORDER.DATE).toString() : null);
+        return storeRefund(order, payload, payloadSource, buildEventKey(orderId), buildRefundEventKey(orderId),
+                order.get(ORDER.DATE));
+    }
+
+    private EnqueueResult storeRefund(
+            Record order,
+            Map<String, Object> payload,
+            String payloadSource,
+            String originalEventKey,
+            String refundEventKey,
+            LocalDate receiptDate
+    ) {
+        payload.put("orderDate", receiptDate != null ? receiptDate.toString() : null);
         payload.put("shiftId", order.get(ORDER.SHIFTID));
         payload.put("source", payloadSource);
         payload.put("operationType", "refund");
-        payload.put("originalEventKey", buildEventKey(orderId));
+        payload.put("originalEventKey", originalEventKey);
         payload.put("correctionReason", order.get(CANCEL_REASON));
         payload.put("cancelledAt", order.get(CANCELLED_AT).toString());
+        return storeEvent(order.get(ORDER.ORDERID), "order_refund", refundEventKey, payload, false, receiptDate);
+    }
 
-        return storeEvent(
-                orderId,
-                "order_refund",
-                buildRefundEventKey(orderId),
-                payload,
-                false,
-                order.get(ORDER.DATE)
-        );
+    private Map<String, Object> readPayload(JSONB payload) {
+        try {
+            return objectMapper.readValue(payload.data(), new TypeReference<Map<String, Object>>() {});
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Не удалось прочитать сохранённый payload чека", e);
+        }
     }
 
     private EnqueueResult storeEvent(

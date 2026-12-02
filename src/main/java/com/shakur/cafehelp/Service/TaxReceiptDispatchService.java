@@ -295,13 +295,21 @@ public class TaxReceiptDispatchService {
             throw new IllegalArgumentException("В payload заказа нет позиций для отправки");
         }
 
+        BigDecimal amount = job.amount() != null ? job.amount() : BigDecimal.ZERO;
+        BigDecimal itemsTotal = sumItems(items);
+        if (itemsTotal.subtract(amount).abs().compareTo(new BigDecimal("0.01")) > 0) {
+            throw new ReceiptAmountMismatchException(
+                    "Сумма позиций чека " + itemsTotal + " не совпадает с суммой задания " + amount
+            );
+        }
+
         Map<String, Object> request = new LinkedHashMap<>();
         request.put("sourceSystem", isBlank(dispatchProperties.getSourceSystem()) ? "cafehelp" : dispatchProperties.getSourceSystem());
         request.put("externalOrderId", String.valueOf(job.orderId()));
         request.put("externalJobId", String.valueOf(job.id()));
         request.put("idempotencyKey", job.idempotencyKey());
         request.put("businessDate", resolveBusinessDate(job, payload));
-        request.put("amount", round2(job.amount() != null ? job.amount().doubleValue() : 0.0));
+        request.put("amount", amount.setScale(2, RoundingMode.HALF_UP));
         request.put("paymentType", job.paymentType());
         request.put("operationType", job.operationType());
         if ("refund".equals(job.operationType())) {
@@ -337,24 +345,42 @@ public class TaxReceiptDispatchService {
 
     private List<Map<String, Object>> normalizeItems(JsonNode payload) {
         JsonNode itemsNode = payload.path("items");
-        if (!itemsNode.isArray() || itemsNode.isEmpty()) return List.of();
+        if (!itemsNode.isArray()) return List.of();
 
         List<Map<String, Object>> items = new ArrayList<>();
         for (JsonNode item : itemsNode) {
             String name = item.path("name").asText("Позиция");
             int qty = normalizeQty(item.path("quantity").isMissingNode() ? item.path("qty").asInt(1) : item.path("quantity").asInt(1));
             double unitPrice = resolveUnitPrice(item, qty);
-            double sum = round2(unitPrice * qty);
-
-            Map<String, Object> normalized = new LinkedHashMap<>();
-            normalized.put("name", name);
-            normalized.put("quantity", qty);
-            normalized.put("unitPrice", unitPrice);
-            normalized.put("sum", sum);
-            items.add(normalized);
+            items.add(receiptLine(name, qty, unitPrice, round2(unitPrice * qty)));
         }
-        applyDiscount(items, payload.path("discountAmount").asDouble(0.0));
+        double discount = payload.path("discountAmount").asDouble(0.0);
+        BigDecimal itemsTotal = sumItems(items);
+        applyDiscount(items, discount);
+
+        double deliveryCost = round2(payload.path("deliveryCost").asDouble(0.0));
+        if (deliveryCost > 0) {
+            var delivery = receiptLine("Доставка", 1, deliveryCost, deliveryCost);
+            BigDecimal remainingDiscount = BigDecimal.valueOf(discount).subtract(itemsTotal);
+            applyDiscount(List.of(delivery), remainingDiscount.doubleValue());
+            items.add(delivery);
+        }
         return items;
+    }
+
+    private Map<String, Object> receiptLine(String name, int qty, double unitPrice, double sum) {
+        Map<String, Object> line = new LinkedHashMap<>();
+        line.put("name", name);
+        line.put("quantity", qty);
+        line.put("unitPrice", unitPrice);
+        line.put("sum", sum);
+        return line;
+    }
+
+    private BigDecimal sumItems(List<Map<String, Object>> items) {
+        return items.stream()
+                .map(item -> BigDecimal.valueOf(((Number) item.get("sum")).doubleValue()))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     /**
@@ -575,7 +601,7 @@ public class TaxReceiptDispatchService {
     }
 
     private boolean isRetryableError(Exception e, Integer httpStatus, int attemptNo, int maxAttempts) {
-        if (attemptNo >= maxAttempts) {
+        if (e instanceof ReceiptAmountMismatchException || attemptNo >= maxAttempts) {
             return false;
         }
 
@@ -600,6 +626,9 @@ public class TaxReceiptDispatchService {
     }
 
     private String resolveErrorCode(Integer httpStatus, Exception e) {
+        if (e instanceof ReceiptAmountMismatchException) {
+            return "RECEIPT_AMOUNT_MISMATCH";
+        }
         if (httpStatus != null) {
             return "HTTP_" + httpStatus;
         }
@@ -691,6 +720,12 @@ public class TaxReceiptDispatchService {
             String providerReceiptUrl,
             String responseJson
     ) {
+    }
+
+    private static class ReceiptAmountMismatchException extends RuntimeException {
+        private ReceiptAmountMismatchException(String message) {
+            super(message);
+        }
     }
 
     private static class DispatchException extends RuntimeException {

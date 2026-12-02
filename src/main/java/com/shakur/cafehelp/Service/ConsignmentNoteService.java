@@ -119,6 +119,13 @@ public class ConsignmentNoteService {
         );
     }
 
+    ConsignmentnoteRecord lockNote(int consignmentId) {
+        return dsl.selectFrom(CONSIGNMENTNOTE)
+                .where(CONSIGNMENTNOTE.CONSIGNMENTID.eq(consignmentId))
+                .forUpdate()
+                .fetchOne();
+    }
+
     @Transactional
     public void postConsignmentNote(int consignmentId, int warehouseId) {
         if (warehouseId <= 0) {
@@ -126,10 +133,7 @@ public class ConsignmentNoteService {
         }
         // Блокируем накладную до проверки: иначе двойной клик «Провести» проходит
         // проверку дважды и приходует товар два раза.
-        ConsignmentnoteRecord note = dsl.selectFrom(CONSIGNMENTNOTE)
-                .where(CONSIGNMENTNOTE.CONSIGNMENTID.eq(consignmentId))
-                .forUpdate()
-                .fetchOne();
+        ConsignmentnoteRecord note = lockNote(consignmentId);
         if (note == null) {
             throw new RuntimeException("ConsignmentNote not found " + consignmentId);
         }
@@ -139,6 +143,7 @@ public class ConsignmentNoteService {
 
         List<ConsproductRecord> lines = dsl.selectFrom(CONSPRODUCT)
                 .where(CONSPRODUCT.CONSIGNMENTID.eq(consignmentId))
+                .orderBy(CONSPRODUCT.PRODUCTID.asc(), CONSPRODUCT.CONSPRODUCTID.asc())
                 .fetch();
         if (lines.isEmpty()) {
             throw new IllegalStateException("В накладной нет товаров для проведения");
@@ -164,6 +169,9 @@ public class ConsignmentNoteService {
 
     @Transactional
     public boolean deleteConsignmentNote(int consignmentId) {
+        if (lockNote(consignmentId) == null) {
+            return false;
+        }
         if (isPosted(consignmentId)) {
             throw new IllegalStateException("Проведенную накладную удалять нельзя");
         }

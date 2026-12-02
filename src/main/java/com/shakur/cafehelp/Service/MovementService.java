@@ -4,6 +4,7 @@ import com.shakur.cafehelp.DTO.MovementDTO;
 import com.shakur.cafehelp.DTO.MovementReportRowDTO;
 import com.shakur.cafehelp.DTO.MovementRequestDTO;
 import com.shakur.cafehelp.DTO.MovementTurnoverRowDTO;
+import com.shakur.cafehelp.config.BusinessTimeProvider;
 import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.Record;
@@ -29,17 +30,20 @@ public class MovementService {
     private final WareHouseService wareHouseService;
     private final UnitConversionService unitConversionService;
     private final InventoryValuationService inventoryValuationService;
+    private final BusinessTimeProvider businessTime;
 
     public MovementService(
             DSLContext dsl,
             WareHouseService wareHouseService,
             UnitConversionService unitConversionService,
-            InventoryValuationService inventoryValuationService
+            InventoryValuationService inventoryValuationService,
+            BusinessTimeProvider businessTime
     ) {
         this.dsl = dsl;
         this.wareHouseService = wareHouseService;
         this.unitConversionService = unitConversionService;
         this.inventoryValuationService = inventoryValuationService;
+        this.businessTime = businessTime;
     }
 
     private static final Table<?> INVENTORY_DOCUMENTS = DSL.table(DSL.name("sales", "inventory_documents"));
@@ -106,7 +110,7 @@ public class MovementService {
         }
 
         String docType = dto.getDocType() == null ? "movement" : dto.getDocType().trim().toLowerCase();
-        LocalDateTime now = dto.getDocDate() != null ? dto.getDocDate() : LocalDateTime.now();
+        LocalDateTime now = dto.getDocDate() != null ? dto.getDocDate() : businessTime.now();
         BigDecimal qtyBase = unitConversionService.toBaseQuantity(dto.getProductId(), dto.getQuantity());
         BigDecimal netQtyBase = qtyBase;
         BigDecimal unitPrice = dto.getUnitPrice() != null ? BigDecimal.valueOf(dto.getUnitPrice()) : null;
@@ -176,14 +180,6 @@ public class MovementService {
             valuationChange = inventoryValuationService.receive(
                     toWarehouseId, dto.getProductId(), netQtyBase, total
             );
-            if (supplierId != null) {
-                dsl.update(PRODUCT_SUPPLIER)
-                        .set(PS_DEFAULT_PRICE, unitPrice)
-                        .set(PS_LAST_PRICE_AT, now)
-                        .where(PS_PRODUCT_ID.eq(dto.getProductId()))
-                        .and(PS_SUPPLIER_ID.eq(supplierId))
-                        .execute();
-            }
         } else if ("writeoff".equals(docType)) {
             if (fromWarehouseId == null) {
                 return null;
@@ -203,23 +199,8 @@ public class MovementService {
                 .returning(DOC_ID)
                 .fetchOne(DOC_ID);
 
-        if ("receipt".equals(docType) && supplierId != null && unitPrice != null) {
-            dsl.update(SUPPLIER_PRICE_HISTORY)
-                    .set(PRICE_HISTORY_VALID_TO, now)
-                    .where(PRICE_HISTORY_SUPPLIER_ID.eq(supplierId))
-                    .and(PRICE_HISTORY_PRODUCT_ID.eq(dto.getProductId()))
-                    .and(PRICE_HISTORY_VALID_TO.isNull())
-                    .execute();
-            dsl.insertInto(SUPPLIER_PRICE_HISTORY)
-                    .columns(
-                            PRICE_HISTORY_SUPPLIER_ID, PRICE_HISTORY_PRODUCT_ID, PRICE_HISTORY_PRICE,
-                            PRICE_HISTORY_VALID_FROM, PRICE_HISTORY_SOURCE_DOC_TYPE, PRICE_HISTORY_SOURCE_DOC_ID
-                    )
-                    .values(
-                            supplierId, dto.getProductId(), unitPrice, now,
-                            "inventory_document", documentId
-                    )
-                    .execute();
+        if ("receipt".equals(docType) && unitPrice != null) {
+            recordSupplierPrice(supplierId, dto.getProductId(), unitPrice, now, documentId);
         }
 
         dsl.insertInto(INVENTORY_DOCUMENT_LINES)
@@ -280,6 +261,60 @@ public class MovementService {
         result.setComment(dto.getComment());
         result.setCreatedBy(dto.getCreatedBy());
         return result;
+    }
+
+    private void recordSupplierPrice(
+            int supplierId, int productId, BigDecimal unitPrice, LocalDateTime date, Integer documentId
+    ) {
+        // Блокировка действует и для пары, для которой ещё нет предложения поставщика.
+        dsl.select(PRODUCT_PRODUCT_ID)
+                .from(PRODUCT)
+                .where(PRODUCT_PRODUCT_ID.eq(productId))
+                .forNoKeyUpdate()
+                .fetchOne();
+
+        var offer = PS_PRODUCT_ID.eq(productId).and(PS_SUPPLIER_ID.eq(supplierId));
+        LocalDateTime lastPriceAt = dsl.select(PS_LAST_PRICE_AT)
+                .from(PRODUCT_SUPPLIER)
+                .where(offer)
+                .forUpdate()
+                .fetchOne(PS_LAST_PRICE_AT);
+
+        var history = PRICE_HISTORY_SUPPLIER_ID.eq(supplierId).and(PRICE_HISTORY_PRODUCT_ID.eq(productId));
+        LocalDateTime validTo = dsl.select(DSL.min(PRICE_HISTORY_VALID_FROM))
+                .from(SUPPLIER_PRICE_HISTORY)
+                .where(history.and(PRICE_HISTORY_VALID_FROM.gt(date)))
+                .fetchOne(0, LocalDateTime.class);
+        if (lastPriceAt != null && lastPriceAt.isAfter(date)
+                && (validTo == null || lastPriceAt.isBefore(validTo))) {
+            validTo = lastPriceAt;
+        }
+
+        if (validTo == null) {
+            dsl.update(PRODUCT_SUPPLIER)
+                    .set(PS_DEFAULT_PRICE, unitPrice)
+                    .set(PS_LAST_PRICE_AT, date)
+                    .where(offer)
+                    .execute();
+            dsl.update(SUPPLIER_PRICE_HISTORY)
+                    .set(PRICE_HISTORY_VALID_TO, date)
+                    .where(history.and(PRICE_HISTORY_VALID_TO.isNull()))
+                    .execute();
+        } else {
+            dsl.update(SUPPLIER_PRICE_HISTORY)
+                    .set(PRICE_HISTORY_VALID_TO, date)
+                    .where(history.and(PRICE_HISTORY_VALID_FROM.le(date)).and(PRICE_HISTORY_VALID_TO.gt(date)))
+                    .execute();
+        }
+
+        dsl.insertInto(SUPPLIER_PRICE_HISTORY)
+                .columns(
+                        PRICE_HISTORY_SUPPLIER_ID, PRICE_HISTORY_PRODUCT_ID, PRICE_HISTORY_PRICE,
+                        PRICE_HISTORY_VALID_FROM, PRICE_HISTORY_VALID_TO,
+                        PRICE_HISTORY_SOURCE_DOC_TYPE, PRICE_HISTORY_SOURCE_DOC_ID
+                )
+                .values(supplierId, productId, unitPrice, date, validTo, "inventory_document", documentId)
+                .execute();
     }
 
     public List<MovementDTO> getAllMovements() {

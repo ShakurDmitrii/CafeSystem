@@ -1,4 +1,4 @@
-import { describeDebt, describeUnpaidOrdersBlock } from "./cashierUtils";
+import { describeDebt, describeUnpaidOrdersBlock, percentOfAmount } from "./cashierUtils";
 
 const plain = (text) => String(text).replace(/\s/g, " ");
 
@@ -47,4 +47,16 @@ test("unpaid orders block closing the shift", () => {
         { orderId: 4, paid: true },
         { orderId: 5, paid: false, duty: false }
     ])).toBe("Нельзя закрыть смену: не оплачены заказы № 3, № 5. Примите по ним оплату или отмените их.");
+});
+
+test("5% discount is rounded to whole rubles", () => {
+    expect(percentOfAmount(2300, 5)).toBe(115);
+    expect(percentOfAmount(1290, 5)).toBe(65); // 64.5 -> 65
+    expect(percentOfAmount(1234, 5)).toBe(62); // 61.7 -> 62
+});
+
+test("percent discount of an empty order is zero", () => {
+    expect(percentOfAmount(0, 5)).toBe(0);
+    expect(percentOfAmount(-100, 5)).toBe(0);
+    expect(percentOfAmount(1000, 0)).toBe(0);
 });

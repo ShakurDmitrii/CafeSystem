@@ -117,10 +117,41 @@ public class PayrollService {
     }
 
     public List<SalarySummaryDTO> getSummaries() {
-        return dsl.selectFrom(Person.PERSON)
+        var shiftCount = DSL.count(ACCRUAL_ID).as("shift_count");
+        var accruedAmount = DSL.sum(ACCRUAL_AMOUNT).as("accrued_amount");
+        var accruals = dsl.select(ACCRUAL_PERSON_ID, shiftCount, accruedAmount)
+                .from(SALARY_ACCRUAL)
+                .groupBy(ACCRUAL_PERSON_ID)
+                .asTable("accruals");
+
+        var isPayment = PAYMENT_ENTRY_TYPE.eq("PAYMENT");
+        var paidAmount = DSL.sum(DSL.when(isPayment, PAYMENT_AMOUNT).otherwise(PAYMENT_AMOUNT.neg()))
+                .as("paid_amount");
+        var lastPaidAt = DSL.max(PAYMENT_CREATED_AT).filterWhere(isPayment).as("last_paid_at");
+        var payments = dsl.select(PAYMENT_PERSON_ID, paidAmount, lastPaidAt)
+                .from(SALARY_PAYMENT)
+                .groupBy(PAYMENT_PERSON_ID)
+                .asTable("payments");
+
+        var person = Person.PERSON;
+        return dsl.select(person.PERSONID, person.NAME, person.SALARYPERDAY,
+                        accruals.field(shiftCount), accruals.field(accruedAmount),
+                        payments.field(paidAmount), payments.field(lastPaidAt))
+                .from(person)
+                .leftJoin(accruals).on(accruals.field(ACCRUAL_PERSON_ID).eq(person.PERSONID))
+                .leftJoin(payments).on(payments.field(PAYMENT_PERSON_ID).eq(person.PERSONID))
                 .where(PERSON_ARCHIVED.eq(false))
-                .orderBy(Person.PERSON.NAME.asc(), Person.PERSON.PERSONID.asc())
-                .fetch(person -> summaryFor(person));
+                .orderBy(person.NAME.asc(), person.PERSONID.asc())
+                .fetch(row -> {
+                    Integer shifts = row.get(accruals.field(shiftCount));
+                    BigDecimal accrued = money(row.get(accruals.field(accruedAmount)));
+                    BigDecimal paid = money(row.get(payments.field(paidAmount)));
+                    BigDecimal balance = accrued.subtract(paid).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+                    return new SalarySummaryDTO(
+                            row.get(person.PERSONID), row.get(person.NAME), money(row.get(person.SALARYPERDAY)),
+                            shifts != null ? shifts : 0, accrued, paid, balance, row.get(payments.field(lastPaidAt))
+                    );
+                });
     }
 
     public BigDecimal getOutstandingBalance(int personId) {
@@ -272,41 +303,6 @@ public class PayrollService {
                 .returningResult(PAYMENT_ID)
                 .fetchOne(PAYMENT_ID);
         return getPayment(reversalId);
-    }
-
-    private SalarySummaryDTO summaryFor(PersonRecord person) {
-        Record accrual = dsl.select(
-                        DSL.count(ACCRUAL_ID).as("shift_count"),
-                        DSL.coalesce(DSL.sum(ACCRUAL_AMOUNT), BigDecimal.ZERO).as("accrued_amount")
-                )
-                .from(SALARY_ACCRUAL)
-                .where(ACCRUAL_PERSON_ID.eq(person.getPersonid()))
-                .fetchOne();
-        Record payment = dsl.fetchOne(
-                """
-                select
-                    coalesce(sum(case when entry_type = 'PAYMENT' then amount else -amount end), 0) as paid_amount,
-                    max(created_at) filter (where entry_type = 'PAYMENT') as last_paid_at
-                from sales.salary_payment
-                where person_id = ?
-                """,
-                person.getPersonid()
-        );
-        int shifts = accrual != null ? accrual.get("shift_count", Integer.class) : 0;
-        BigDecimal accrued = accrual != null ? money(accrual.get("accrued_amount", BigDecimal.class)) : money(null);
-        BigDecimal paid = payment != null ? money(payment.get("paid_amount", BigDecimal.class)) : money(null);
-        BigDecimal balance = accrued.subtract(paid).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
-        LocalDateTime lastPaidAt = payment != null ? payment.get("last_paid_at", LocalDateTime.class) : null;
-        return new SalarySummaryDTO(
-                person.getPersonid(),
-                person.getName(),
-                money(person.getSalaryperday()),
-                shifts,
-                accrued,
-                paid,
-                balance,
-                lastPaidAt
-        );
     }
 
     private BigDecimal currentBalance(int personId) {

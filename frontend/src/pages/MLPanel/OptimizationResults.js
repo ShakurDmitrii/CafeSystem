@@ -38,19 +38,140 @@ function getScore(roll) {
     return value > 1 ? Math.min(value / 100, 1) : Math.min(value, 1);
 }
 
+function toConstraintInputs(source = DEFAULT_CONSTRAINTS) {
+    const margin = Number(source.minProfitMargin);
+    return {
+        sellingPrice: source.sellingPrice === '' || source.sellingPrice == null ? '' : String(source.sellingPrice),
+        totalWeightGrams: source.totalWeightGrams == null
+            ? String(DEFAULT_CONSTRAINTS.totalWeightGrams)
+            : String(source.totalWeightGrams),
+        minIngredients: source.minIngredients == null
+            ? String(DEFAULT_CONSTRAINTS.minIngredients)
+            : String(source.minIngredients),
+        maxIngredients: source.maxIngredients == null
+            ? String(DEFAULT_CONSTRAINTS.maxIngredients)
+            : String(source.maxIngredients),
+        maxCost: source.maxCost == null
+            ? String(DEFAULT_CONSTRAINTS.maxCost)
+            : String(source.maxCost),
+        minProfitMarginPercent: Number.isFinite(margin)
+            ? String(Math.round(margin * 100))
+            : String(Math.round(DEFAULT_CONSTRAINTS.minProfitMargin * 100)),
+        numResults: source.numResults == null
+            ? String(DEFAULT_CONSTRAINTS.numResults)
+            : String(source.numResults),
+        mustInclude: Array.isArray(source.mustInclude) ? source.mustInclude : [...DEFAULT_CONSTRAINTS.mustInclude],
+        exclude: Array.isArray(source.exclude) ? source.exclude : [...DEFAULT_CONSTRAINTS.exclude]
+    };
+}
+
+function parseNumberOrDefault(raw, fallback, { min, max, integer = false, label }) {
+    const text = String(raw ?? '').trim();
+    if (text === '') return { value: fallback };
+    const parsed = Number(text.replace(',', '.'));
+    if (!Number.isFinite(parsed)) {
+        return { error: `Поле «${label}» должно содержать число.` };
+    }
+    const normalized = integer ? Math.round(parsed) : parsed;
+    if (min != null && normalized < min) {
+        return { error: `Поле «${label}» должно быть не меньше ${min}.` };
+    }
+    if (max != null && normalized > max) {
+        return { error: `Поле «${label}» должно быть не больше ${max}.` };
+    }
+    return { value: normalized };
+}
+
+function resolveConstraintsPayload(inputs) {
+    const sellingPriceText = String(inputs.sellingPrice ?? '').trim();
+    let sellingPrice = '';
+    if (sellingPriceText !== '') {
+        const parsedPrice = Number(sellingPriceText.replace(',', '.'));
+        if (!Number.isFinite(parsedPrice) || parsedPrice <= 0) {
+            return { error: 'Цена для сравнения должна быть больше 0.' };
+        }
+        sellingPrice = parsedPrice;
+    }
+
+    const totalWeight = parseNumberOrDefault(inputs.totalWeightGrams, DEFAULT_CONSTRAINTS.totalWeightGrams, {
+        min: 1,
+        label: 'Общий вес сырья'
+    });
+    if (totalWeight.error) return totalWeight;
+
+    const minIngredients = parseNumberOrDefault(inputs.minIngredients, DEFAULT_CONSTRAINTS.minIngredients, {
+        min: 2,
+        max: 10,
+        integer: true,
+        label: 'Минимум ингредиентов'
+    });
+    if (minIngredients.error) return minIngredients;
+
+    const maxIngredients = parseNumberOrDefault(inputs.maxIngredients, DEFAULT_CONSTRAINTS.maxIngredients, {
+        min: 3,
+        max: 12,
+        integer: true,
+        label: 'Максимум ингредиентов'
+    });
+    if (maxIngredients.error) return maxIngredients;
+
+    if (minIngredients.value > maxIngredients.value) {
+        return { error: 'Минимум ингредиентов не может превышать максимум.' };
+    }
+
+    const maxCost = parseNumberOrDefault(inputs.maxCost, DEFAULT_CONSTRAINTS.maxCost, {
+        min: 1,
+        label: 'Себестоимость до'
+    });
+    if (maxCost.error) return maxCost;
+
+    const minMarginPercent = parseNumberOrDefault(
+        inputs.minProfitMarginPercent,
+        Math.round(DEFAULT_CONSTRAINTS.minProfitMargin * 100),
+        {
+            min: 0,
+            max: 100,
+            label: 'Минимальная маржа, %'
+        }
+    );
+    if (minMarginPercent.error) return minMarginPercent;
+
+    const numResults = parseNumberOrDefault(inputs.numResults, DEFAULT_CONSTRAINTS.numResults, {
+        min: 1,
+        max: 10,
+        integer: true,
+        label: 'Количество вариантов'
+    });
+    if (numResults.error) return numResults;
+
+    return {
+        value: {
+            minIngredients: minIngredients.value,
+            maxIngredients: maxIngredients.value,
+            maxCost: maxCost.value,
+            sellingPrice,
+            totalWeightGrams: totalWeight.value,
+            mustInclude: inputs.mustInclude,
+            exclude: inputs.exclude,
+            minProfitMargin: minMarginPercent.value / 100,
+            numResults: numResults.value
+        }
+    };
+}
+
 export default function OptimizationResults() {
     const [optimizationResults, setOptimizationResults] = useState(null);
     const [generatedAt, setGeneratedAt] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
     const [popularIngredients, setPopularIngredients] = useState([]);
-    const [constraints, setConstraints] = useState(DEFAULT_CONSTRAINTS);
+    const [constraints, setConstraints] = useState(() => toConstraintInputs(DEFAULT_CONSTRAINTS));
 
     useEffect(() => {
         let active = true;
         const cached = readCachedOptimization();
         if (cached?.constraints) {
-            setConstraints((previous) => ({ ...previous, ...cached.constraints }));
+            setConstraints(toConstraintInputs({ ...DEFAULT_CONSTRAINTS, ...cached.constraints }));
         }
 
         const resultsPromise = cached
@@ -107,15 +228,22 @@ export default function OptimizationResults() {
     };
 
     const handleOptimize = async () => {
+        const resolved = resolveConstraintsPayload(constraints);
+        if (resolved.error) {
+            setError(resolved.error);
+            return;
+        }
+        const payload = resolved.value;
+        setConstraints(toConstraintInputs(payload));
         setLoading(true);
         setError(null);
         try {
-            const results = await ApiClient.optimizeRoll(constraints);
+            const results = await ApiClient.optimizeRoll(payload);
             const timestamp = results?.timestamp || new Date().toISOString();
             setOptimizationResults(results);
             setGeneratedAt(timestamp);
             localStorage.setItem(OPT_CACHE_KEY, JSON.stringify({
-                constraints,
+                constraints: payload,
                 results,
                 savedAt: timestamp
             }));
@@ -152,42 +280,42 @@ export default function OptimizationResults() {
                             <span>Цена для сравнения, ₽</span>
                             <input id="selling-price" type="number" min="0.01" step="0.01"
                                 placeholder="Медианная цена меню" value={constraints.sellingPrice}
-                                onChange={(event) => updateConstraint('sellingPrice', event.target.value === '' ? '' : Number(event.target.value))} />
+                                onChange={(event) => updateConstraint('sellingPrice', event.target.value)} />
                         </label>
                         <label className={styles.constraintItem} htmlFor="raw-weight">
                             <span>Общий вес сырья, г</span>
                             <input id="raw-weight" type="number" min="1" step="0.1" value={constraints.totalWeightGrams}
-                                onChange={(event) => updateConstraint('totalWeightGrams', Number(event.target.value))} />
+                                onChange={(event) => updateConstraint('totalWeightGrams', event.target.value)} />
                         </label>
                         <label className={styles.constraintItem} htmlFor="min-ingredients">
                             <span>Минимум ингредиентов</span>
                             <input id="min-ingredients" name="minIngredients" type="number" min="2" max="10" autoComplete="off"
                                 value={constraints.minIngredients}
-                                onChange={(event) => updateConstraint('minIngredients', Number(event.target.value))} />
+                                onChange={(event) => updateConstraint('minIngredients', event.target.value)} />
                         </label>
                         <label className={styles.constraintItem} htmlFor="max-ingredients">
                             <span>Максимум ингредиентов</span>
                             <input id="max-ingredients" name="maxIngredients" type="number" min="3" max="12" autoComplete="off"
                                 value={constraints.maxIngredients}
-                                onChange={(event) => updateConstraint('maxIngredients', Number(event.target.value))} />
+                                onChange={(event) => updateConstraint('maxIngredients', event.target.value)} />
                         </label>
                         <label className={styles.constraintItem} htmlFor="max-cost">
                             <span>Себестоимость до, ₽</span>
                             <input id="max-cost" name="maxCost" type="number" min="100" max="1000" step="50" autoComplete="off"
                                 value={constraints.maxCost}
-                                onChange={(event) => updateConstraint('maxCost', Number(event.target.value))} />
+                                onChange={(event) => updateConstraint('maxCost', event.target.value)} />
                         </label>
                         <label className={styles.constraintItem} htmlFor="min-margin">
                             <span>Минимальная маржа, %</span>
                             <input id="min-margin" name="minProfitMargin" type="number" min="10" max="80" step="5" autoComplete="off"
-                                value={Math.round(constraints.minProfitMargin * 100)}
-                                onChange={(event) => updateConstraint('minProfitMargin', Number(event.target.value) / 100)} />
+                                value={constraints.minProfitMarginPercent}
+                                onChange={(event) => updateConstraint('minProfitMarginPercent', event.target.value)} />
                         </label>
                         <label className={styles.constraintItem} htmlFor="result-count">
                             <span>Количество вариантов</span>
                             <input id="result-count" name="numResults" type="number" min="1" max="10" autoComplete="off"
                                 value={constraints.numResults}
-                                onChange={(event) => updateConstraint('numResults', Number(event.target.value))} />
+                                onChange={(event) => updateConstraint('numResults', event.target.value)} />
                         </label>
                     </div>
 

@@ -118,7 +118,6 @@
     opacity: 0.58;
 }
 
-.statusBanner,
 .errorBanner {
     display: flex;
     align-items: baseline;
@@ -126,12 +125,6 @@
     border-radius: var(--radius-sm);
     padding: 12px 14px;
     font-size: 13px;
-}
-
-.statusBanner {
-    border: 1px solid #acd8c4;
-    background: #e7f5ed;
-    color: #174c38;
 }
 
 .errorBanner {
@@ -472,7 +465,6 @@
         grid-template-columns: 1fr;
     }
 
-    .statusBanner,
     .errorBanner {
         align-items: flex-start;
         flex-direction: column;
@@ -586,7 +578,6 @@
 
 @media print {
     .pageHeader,
-    .statusBanner,
     .errorBanner {
         display: none;
     }

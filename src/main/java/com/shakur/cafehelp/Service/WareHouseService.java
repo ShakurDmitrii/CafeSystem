@@ -7,11 +7,13 @@ import jooqdata.tables.records.ProductwarehouseRecord;
 import jooqdata.tables.records.WarehouseRecord;
 import org.jooq.DSLContext;
 import org.jooq.Record1;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import jooqdata.tables.Productwarehouse;
 import java.util.List;
 import java.util.ArrayList;
+import java.util.NoSuchElementException;
 import java.math.BigDecimal;
 import org.jooq.Field;
 import org.jooq.Table;
@@ -23,6 +25,8 @@ import static jooqdata.tables.Warehouse.WAREHOUSE;
 public class WareHouseService {
 
     private final DSLContext dsl;
+    private final UnitConversionService unitConversionService;
+    private final InventoryValuationService inventoryValuationService;
     private static final Field<Boolean> WAREHOUSE_IS_MAIN = DSL.field(DSL.name("is_main"), Boolean.class);
     private static final Table<?> PREPARATION_WAREHOUSE = DSL.table(DSL.name("sales", "preparationwarehouse"));
     private static final Field<Integer> PW_WAREHOUSE_ID = DSL.field(DSL.name("warehouseid"), Integer.class);
@@ -37,8 +41,14 @@ public class WareHouseService {
     private static final Field<String> PREPARATION_NAME = DSL.field(DSL.name("sales", "preparation", "preparationname"), String.class);
     private static final Field<Double> PREPARATION_OUTPUT_WEIGHT = DSL.field(DSL.name("sales", "preparation", "output_weight"), Double.class);
 
-    public WareHouseService(DSLContext dsl) {
+    public WareHouseService(
+            DSLContext dsl,
+            @Lazy UnitConversionService unitConversionService,
+            @Lazy InventoryValuationService inventoryValuationService
+    ) {
         this.dsl = dsl;
+        this.unitConversionService = unitConversionService;
+        this.inventoryValuationService = inventoryValuationService;
     }
 
     // Создание склада
@@ -158,43 +168,38 @@ public class WareHouseService {
     @Transactional
     public void addProductsToWarehouse(int warehouseId, List<ProductWarehouseDTO> products) {
         if (products == null || products.isEmpty()) return;
-        if (!lockWarehouses(warehouseId)) {
-            throw new IllegalArgumentException("Склад не найден: " + warehouseId);
-        }
-        Field<BigDecimal> PRODUCT_UNIT_FACTOR = DSL.field(DSL.name("unit_factor"), BigDecimal.class);
-        var PRODUCT = DSL.table(DSL.name("sales", "product"));
-        var PRODUCT_ID = DSL.field(DSL.name("productid"), Integer.class);
-
-        for (ProductWarehouseDTO pw : products) {
-            if (pw == null || pw.getProductId() <= 0) {
+        List<ProductAddition> additions = new ArrayList<>();
+        for (ProductWarehouseDTO product : products) {
+            if (product == null || product.getProductId() <= 0) {
                 throw new IllegalArgumentException("Не указан продукт для склада");
             }
-            Double displayQuantity = pw.getQuantity();
-            if (displayQuantity == null || !Double.isFinite(displayQuantity) || displayQuantity < 0) {
+            Double quantity = product.getQuantity();
+            if (quantity == null || !Double.isFinite(quantity) || quantity < 0) {
                 throw new IllegalArgumentException("Количество продукта должно быть конечным неотрицательным числом");
             }
-            BigDecimal factor;
+            BigDecimal baseQuantity;
             try {
-                factor = dsl.select(PRODUCT_UNIT_FACTOR)
-                        .from(PRODUCT)
-                        .where(PRODUCT_ID.eq(pw.getProductId()))
-                        .fetchOne(PRODUCT_UNIT_FACTOR);
-            } catch (Exception ignored) {
-                factor = BigDecimal.ONE;
+                baseQuantity = unitConversionService.toBaseQuantity(product.getProductId(), quantity);
+            } catch (NoSuchElementException exception) {
+                throw new IllegalArgumentException("Продукт не найден: " + product.getProductId(), exception);
             }
-            if (factor == null || factor.compareTo(BigDecimal.ZERO) <= 0) factor = BigDecimal.ONE;
-            double qtyBase = displayQuantity * factor.doubleValue();
-            if (!Double.isFinite(qtyBase) || qtyBase < 0) {
+            if (!Double.isFinite(baseQuantity.doubleValue())) {
                 throw new IllegalArgumentException("Количество продукта после пересчёта некорректно");
             }
+            if (baseQuantity.signum() > 0) {
+                additions.add(new ProductAddition(product.getProductId(), baseQuantity));
+            }
+        }
 
-            ProductwarehouseRecord record = dsl.newRecord(Productwarehouse.PRODUCTWAREHOUSE);
-            record.setWarehouseid(warehouseId);
-            record.setProductid(pw.getProductId());
-            record.setQuantity(qtyBase);
-            record.store();
+        for (ProductAddition addition : additions) {
+            inventoryValuationService.adjustAtCurrentCost(
+                    warehouseId, addition.productId(), addition.quantity(),
+                    "manual_adjustment", null, "Добавление продукта на склад", "warehouse-api"
+            );
         }
     }
+
+    private record ProductAddition(int productId, BigDecimal quantity) {}
 
     // Получение всех продуктов на складе
     public List<ProductWarehouseDTO> getProductsOnWarehouse(int warehouseId) {

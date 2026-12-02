@@ -1,5 +1,6 @@
 package com.shakur.cafehelp.Service;
 
+import com.shakur.cafehelp.config.BusinessTimeProvider;
 import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.SQLDialect;
@@ -37,7 +38,7 @@ class InventoryValuationPreparationAdjustmentTest {
         List<Object[]> bindings = new ArrayList<>();
         WareHouseService wareHouseService = warehouseService();
         InventoryValuationService service = new InventoryValuationService(
-                dsl(statements, bindings, 10.0, "1000", "10"), wareHouseService
+                dsl(statements, bindings, 10.0, "1000", "10"), wareHouseService, new BusinessTimeProvider("Europe/Moscow")
         );
 
         var change = service.adjustPreparationAtCurrentCost(1, 7, new BigDecimal("-10"), "manual_adjustment", null, "test");
@@ -57,7 +58,7 @@ class InventoryValuationPreparationAdjustmentTest {
     void negativePhysicalStockIsSetToTheAdjustedTargetInsteadOfAddingDelta() {
         WareHouseService wareHouseService = warehouseService();
         InventoryValuationService service = new InventoryValuationService(
-                dsl(new ArrayList<>(), new ArrayList<>(), -2.0, "0", "-2"), wareHouseService
+                dsl(new ArrayList<>(), new ArrayList<>(), -2.0, "0", "-2"), wareHouseService, new BusinessTimeProvider("Europe/Moscow")
         );
 
         var change = service.adjustPreparationAtCurrentCost(1, 7, new BigDecimal("5"), "manual_adjustment", null, "test");
@@ -70,7 +71,7 @@ class InventoryValuationPreparationAdjustmentTest {
     void shortageIsRejectedWithoutTouchingStock() {
         WareHouseService wareHouseService = warehouseService();
         InventoryValuationService service = new InventoryValuationService(
-                dsl(new ArrayList<>(), new ArrayList<>(), 3.0, "30", "3"), wareHouseService
+                dsl(new ArrayList<>(), new ArrayList<>(), 3.0, "30", "3"), wareHouseService, new BusinessTimeProvider("Europe/Moscow")
         );
 
         assertThatThrownBy(() -> service.adjustPreparationAtCurrentCost(

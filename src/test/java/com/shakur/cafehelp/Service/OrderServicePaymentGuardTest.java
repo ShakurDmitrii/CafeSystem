@@ -1,6 +1,7 @@
 package com.shakur.cafehelp.Service;
 
 import com.shakur.cafehelp.DTO.OrderDishDTO;
+import com.shakur.cafehelp.exception.InvalidOrderRequestException;
 import com.shakur.cafehelp.exception.OrderStateConflictException;
 import jooqdata.tables.Dish;
 import jooqdata.tables.Order;
@@ -13,6 +14,7 @@ import org.jooq.tools.jdbc.MockConnection;
 import org.jooq.tools.jdbc.MockResult;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -20,8 +22,12 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 class OrderServicePaymentGuardTest {
 
@@ -55,6 +61,19 @@ class OrderServicePaymentGuardTest {
                 .isInstanceOf(OrderStateConflictException.class);
 
         assertThat(updates()).isEmpty();
+    }
+
+    @Test
+    void unknownPaymentTypeIsRejectedInsteadOfTakingCash() {
+        TaxOutboxWriterService tax = mock(TaxOutboxWriterService.class);
+        OrderService service = service(unpaidOrder(500.0), tax);
+
+        assertThatThrownBy(() -> service.updateOrderPayment(10, "typo", true, null))
+                .isInstanceOf(InvalidOrderRequestException.class)
+                .hasMessageContaining("способ оплаты");
+
+        assertThat(updates()).isEmpty();
+        verifyNoInteractions(tax);
     }
 
     @Test
@@ -132,7 +151,10 @@ class OrderServicePaymentGuardTest {
             return new MockResult[]{new MockResult(0, DATA.newResult(DSL.field("unused")))};
         });
         DSLContext dsl = DSL.using(connection, SQLDialect.POSTGRES);
-        return new OrderService(dsl, null, null, null, null, tax, mock(ConsumableService.class));
+        ConsumableService consumables = mock(ConsumableService.class);
+        when(consumables.prepare(anyInt(), anyList(), anyList(), eq("order-api")))
+                .thenReturn(new ConsumableService.PreparedConsumables(1, List.of(), BigDecimal.ZERO));
+        return new OrderService(dsl, null, null, null, null, tax, consumables);
     }
 
     private <T> MockResult[] one(Field<T> field, T value) {

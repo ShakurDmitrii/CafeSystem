@@ -3,9 +3,12 @@ package com.shakur.cafehelp;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.shakur.cafehelp.DTO.InventoryShiftReportActualRowDTO;
+import com.shakur.cafehelp.DTO.InventoryShiftReportApplyRequestDTO;
 import com.shakur.cafehelp.DTO.InventoryShiftReportDTO;
 import com.shakur.cafehelp.DTO.InventoryShiftReportRowDTO;
 import com.shakur.cafehelp.DTO.ClientDTO;
+import com.shakur.cafehelp.DTO.ConsumableRuleDTO;
 import com.shakur.cafehelp.DTO.DebtPaymentRequestDTO;
 import com.shakur.cafehelp.DTO.DishCategoryDTO;
 import com.shakur.cafehelp.DTO.DishDTO;
@@ -13,9 +16,11 @@ import com.shakur.cafehelp.DTO.DishSetDTO;
 import com.shakur.cafehelp.DTO.DishSetItemDTO;
 import com.shakur.cafehelp.DTO.MovementDTO;
 import com.shakur.cafehelp.DTO.MovementRequestDTO;
+import com.shakur.cafehelp.DTO.OrderConsumableDTO;
 import com.shakur.cafehelp.DTO.OrderDTO;
 import com.shakur.cafehelp.DTO.OrderDishDTO;
 import com.shakur.cafehelp.DTO.OrderEditRequestDTO;
+import com.shakur.cafehelp.DTO.PersonDTO;
 import com.shakur.cafehelp.DTO.ProductWarehouseDTO;
 import com.shakur.cafehelp.DTO.ProductDTO;
 import com.shakur.cafehelp.DTO.PreparationDTO;
@@ -26,6 +31,7 @@ import com.shakur.cafehelp.DTO.SupplierDTO;
 import com.shakur.cafehelp.DTO.TechProductDTO;
 import com.shakur.cafehelp.DTO.VkBotLinkConfirmRequestDTO;
 import com.shakur.cafehelp.Service.ClientService;
+import com.shakur.cafehelp.Service.ConsumableService;
 import com.shakur.cafehelp.Service.DishCategoryService;
 import com.shakur.cafehelp.Service.DishService;
 import com.shakur.cafehelp.Service.DishSetService;
@@ -45,6 +51,7 @@ import com.shakur.cafehelp.Service.TaxReconciliationService;
 import com.shakur.cafehelp.Service.TaxReceiptDispatchService;
 import com.shakur.cafehelp.Service.WareHouseService;
 import com.shakur.cafehelp.Service.VkClientLinkService;
+import com.shakur.cafehelp.exception.InvalidOrderRequestException;
 import com.shakur.cafehelp.exception.OrderStateConflictException;
 import com.shakur.cafehelp.exception.ShiftStateConflictException;
 import com.shakur.cafehelp.config.BusinessTimeProvider;
@@ -55,10 +62,13 @@ import org.jooq.impl.DSL;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -75,6 +85,7 @@ import java.math.BigDecimal;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -82,6 +93,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
+import static jooqdata.tables.UserAccount.USER_ACCOUNT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -112,6 +124,8 @@ class CafehelpApplicationTests {
 
     private static final AtomicReference<String> PARTNER_MODE = new AtomicReference<>("SUCCESS");
     private static final java.util.concurrent.CopyOnWriteArrayList<String> PARTNER_IDEMPOTENCY_KEYS =
+            new java.util.concurrent.CopyOnWriteArrayList<>();
+    private static final java.util.concurrent.CopyOnWriteArrayList<String> PARTNER_REQUESTS =
             new java.util.concurrent.CopyOnWriteArrayList<>();
     private static final HttpServer PARTNER_SERVER = startPartnerServer();
 
@@ -164,6 +178,9 @@ class CafehelpApplicationTests {
     private DishService dishService;
 
     @Autowired
+    private ConsumableService consumableService;
+
+    @Autowired
     private DishSetService dishSetService;
 
     @Autowired
@@ -203,6 +220,7 @@ class CafehelpApplicationTests {
         registry.add("tax.datasource.username", TAX_DATABASE::getUsername);
         registry.add("tax.datasource.password", TAX_DATABASE::getPassword);
         registry.add("app.tax-worker.enabled", () -> "false");
+        registry.add("app.bootstrap.secret", () -> "bootstrap-test-secret");
         registry.add("tax.dispatch.mode", () -> "PARTNER");
         registry.add("tax.dispatch.partner.base-url", () -> "http://127.0.0.1:" + PARTNER_SERVER.getAddress().getPort());
         registry.add("tax.dispatch.partner.send-path", () -> "/receipts");
@@ -214,6 +232,7 @@ class CafehelpApplicationTests {
     void resetBusinessData() {
         PARTNER_MODE.set("SUCCESS");
         PARTNER_IDEMPOTENCY_KEYS.clear();
+        PARTNER_REQUESTS.clear();
         dsl.execute("""
                 TRUNCATE TABLE
                     sales.tax_outbox,
@@ -316,6 +335,17 @@ class CafehelpApplicationTests {
         assertThat(payrollService.reversePayment(partial.paymentId(), reversalRequest, "payroll-owner").paymentId())
                 .isEqualTo(reversal.paymentId());
 
+        var summaries = payrollService.getSummaries();
+        assertThat(summaries).anySatisfy(summary -> {
+            assertThat(summary.personId()).isEqualTo(employeeId);
+            assertThat(summary.paidAmount()).isEqualByComparingTo("3500.00");
+            assertThat(summary.balance()).isEqualByComparingTo("2000.00");
+            assertThat(summary.lastPaidAt()).isEqualTo(full.createdAt());
+        }).anySatisfy(summary -> {
+            assertThat(summary.personId()).isEqualTo(ownerPersonId);
+            assertThat(summary.accruedShifts()).isZero();
+            assertThat(summary.lastPaidAt()).isNull();
+        });
         var history = payrollService.getPaymentHistory(employeeId, 0, 20);
         assertThat(history.totalElements()).isEqualTo(3);
         assertThat(history.items()).extracting(item -> item.entryType())
@@ -472,6 +502,30 @@ class CafehelpApplicationTests {
         assertThatThrownBy(() -> preparationService.delete(ingredientPreparationId))
                 .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
                 .hasMessageContaining("используется");
+    }
+
+    @Test
+    void dishPricesAreRoundedOnCreateAndUpdate() {
+        DishDTO dish = validDish("Округлённая цена");
+        dish.setPrice(123.455);
+        DishDTO created = dishService.createDish(dish);
+        assertThat(created.getPrice()).isEqualTo(123.46);
+
+        created.setPrice(99.994);
+        assertThat(dishService.updateDish(created.getDishId(), created).getPrice()).isEqualTo(99.99);
+        assertThat(dsl.fetchValue(
+                "select price from sales.dish where dishid = ?", created.getDishId()
+        )).isEqualTo(99.99);
+    }
+
+    @Test
+    void updatingPersonWithoutDailySalaryKeepsTheRate() {
+        int personId = createPersonWithRate("Было", "1700.00");
+        PersonDTO patch = new PersonDTO();
+        patch.name = "Стало";
+
+        assertThat(personService.update(personId, patch).salaryPerDay).isEqualByComparingTo("1700.00");
+        assertThat(personService.getPersonById(personId).salaryPerDay).isEqualByComparingTo("1700.00");
     }
 
     @Test
@@ -676,6 +730,44 @@ class CafehelpApplicationTests {
                 "select status from tax.tax_receipt_job where order_id = 777",
                 String.class
         )).isEqualTo("pending");
+    }
+
+    @Test
+    void deliveryIsASeparateReceiptLineAfterDiscount() throws Exception {
+        OrderFixture fixture = createOrderFixture(10.0, 3.0);
+        OrderDTO delivery = orderRequest(fixture.shiftId(), fixture.dishId(), true);
+        delivery.setType(true);
+        delivery.setDeliveryCost(150.0);
+        delivery.setDiscountAmount(new BigDecimal("5.00"));
+        OrderDTO order = orderService.createOrder(delivery);
+
+        assertThat(order.getAmount()).isEqualTo(165.0);
+        assertThat(order.getDeliveryCost()).isEqualTo(150.0);
+        assertThat(taxOutboxRelayService.relayPending(10).processed()).isEqualTo(1);
+        assertThat(taxReceiptDispatchService.dispatchPending(10).sent()).isEqualTo(1);
+        assertThat(PARTNER_REQUESTS).hasSize(1);
+        var receipt = new ObjectMapper().readTree(PARTNER_REQUESTS.getFirst());
+        assertThat(receipt.path("amount").decimalValue()).isEqualByComparingTo("165.00");
+        assertThat(receipt.path("items").get(0).path("sum").decimalValue()).isEqualByComparingTo("15.00");
+        var deliveryLine = receipt.path("items").get(1);
+        assertThat(deliveryLine.path("name").asText()).isEqualTo("Доставка");
+        assertThat(deliveryLine.path("sum").decimalValue()).isEqualByComparingTo("150.00");
+    }
+
+    @Test
+    void inconsistentReceiptIsStoppedBeforeSendingToPartner() {
+        OrderFixture fixture = createOrderFixture(10.0, 3.0);
+        OrderDTO order = orderService.createOrder(orderRequest(fixture.shiftId(), fixture.dishId(), true));
+        assertThat(taxOutboxRelayService.relayPending(10).processed()).isEqualTo(1);
+        taxJdbcTemplate.update(
+                "update tax.tax_receipt_job set amount = amount + 0.02 where order_id = ?", order.getOrderId()
+        );
+
+        assertThat(taxReceiptDispatchService.dispatchPending(10).manualRequired()).isEqualTo(1);
+        assertThat(PARTNER_REQUESTS).isEmpty();
+        assertThat(taxJdbcTemplate.queryForObject(
+                "select last_error_code from tax.tax_receipt_job where order_id = ?", String.class, order.getOrderId()
+        )).isEqualTo("RECEIPT_AMOUNT_MISMATCH");
     }
 
     @Test
@@ -927,6 +1019,21 @@ class CafehelpApplicationTests {
     }
 
     @Test
+    void fullyDiscountedDebtOrderIsRejectedBeforeInsert() {
+        OrderFixture fixture = createOrderFixture(10.0, 3.0);
+        OrderDTO request = orderRequest(fixture.shiftId(), fixture.dishId(), false);
+        request.setDuty(true);
+        request.setClientId(createClient("Долг со скидкой", "+7 999 000-00-25"));
+        request.setDebt_payment_date(businessTime.today().plusDays(1));
+        request.setDiscountAmount(new BigDecimal("20.00"));
+
+        assertThatThrownBy(() -> orderService.createOrder(request))
+                .isInstanceOf(InvalidOrderRequestException.class)
+                .hasMessageContaining("больше нуля");
+        assertThat(orderService.getOrders()).isEmpty();
+    }
+
+    @Test
     void debtConsumesAvailableStockWhenOrderIsCreated() {
         OrderFixture fixture = createOrderFixture(10.0, 3.0);
         OrderDTO debt = orderRequest(fixture.shiftId(), fixture.dishId(), false);
@@ -978,7 +1085,7 @@ class CafehelpApplicationTests {
     }
 
     @Test
-    void debtSupportsPartialFullAndIdempotentPaymentsWithoutSecondStockWriteoff() {
+    void debtSupportsPartialFullAndIdempotentPaymentsWithoutSecondStockWriteoff() throws Exception {
         OrderFixture fixture = createOrderFixture(10.0, 3.0);
         OrderDTO debt = orderRequest(fixture.shiftId(), fixture.dishId(), false);
         debt.setDuty(true);
@@ -986,17 +1093,29 @@ class CafehelpApplicationTests {
         debt.setDebt_payment_date(businessTime.today().plusDays(1));
         OrderDTO created = orderService.createOrder(debt);
 
-        DebtPaymentRequestDTO firstRequest = debtPayment("10.00", "cash", "partial-payment-1");
+        DebtPaymentRequestDTO firstRequest = debtPayment("6.50", "card", "partial-payment-1");
         var first = clientService.payDebt(created.getOrderId(), firstRequest);
         var repeated = clientService.payDebt(created.getOrderId(), firstRequest);
 
         assertThat(first.paymentId()).isEqualTo(repeated.paymentId());
-        assertThat(first.remainingAmount()).isEqualByComparingTo("10.00");
+        assertThat(first.remainingAmount()).isEqualByComparingTo("13.50");
         assertThat(clientService.getDebtPaymentHistory(created.getOrderId())).hasSize(1);
+        assertThat(taxOutboxRelayService.relayPending(10).processed()).isEqualTo(1);
+
+        for (DebtPaymentRequestDTO mismatch : List.of(
+                debtPayment("6.51", "card", "partial-payment-1"),
+                debtPayment("6.50", "transfer", "partial-payment-1")
+        )) {
+            mockMvc.perform(post("/api/clients/debts/{orderId}/payments", created.getOrderId())
+                            .header("Authorization", bearerToken("OWNER"))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(new ObjectMapper().writeValueAsString(mismatch)))
+                    .andExpect(status().isConflict());
+        }
 
         var completed = clientService.payDebt(
                 created.getOrderId(),
-                debtPayment("10.00", "transfer", "partial-payment-2")
+                debtPayment("13.50", "transfer", "partial-payment-2")
         );
         assertThat(completed.fullyPaid()).isTrue();
         assertThat(completed.remainingAmount()).isZero();
@@ -1004,15 +1123,42 @@ class CafehelpApplicationTests {
         assertThat(orderService.getOrderById(created.getOrderId()).getPaid()).isTrue();
         assertThat(clientService.getDebtPaymentHistory(created.getOrderId())).hasSize(2);
         assertThat(clientService.payDebt(created.getOrderId(), firstRequest).remainingAmount())
-                .isEqualByComparingTo("10.00");
+                .isEqualByComparingTo("13.50");
         assertThat(wareHouseService.getAvailableQuantity(fixture.warehouseId(), fixture.productId()))
                 .isEqualTo(7.0);
+
+        assertThat(taxOutboxRelayService.relayPending(10).processed()).isEqualTo(1);
+        var receipts = taxJdbcTemplate.queryForList("""
+                select amount, payment_type, business_date, idempotency_key
+                from tax.tax_receipt_job where order_id = ? order by id
+                """, created.getOrderId());
+        assertThat(receipts).hasSize(2);
+        assertThat(receipts.get(0)).containsEntry("amount", first.amount())
+                .containsEntry("payment_type", "card")
+                .containsEntry("business_date", java.sql.Date.valueOf(first.createdAt().toLocalDate()));
+        assertThat(receipts.get(1)).containsEntry("amount", completed.amount())
+                .containsEntry("payment_type", "transfer")
+                .containsEntry("business_date", java.sql.Date.valueOf(completed.createdAt().toLocalDate()));
+        assertThat(receipts.get(1).get("idempotency_key")).isNotEqualTo(receipts.get(0).get("idempotency_key"));
 
         assertThatThrownBy(() -> clientService.payDebt(
                 created.getOrderId(),
                 debtPayment("1.00", "cash", "partial-payment-3")
         )).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("погашен");
+
+        OrderDTO paidOrder = orderService.getOrderById(created.getOrderId());
+        orderService.cancelOrder(paidOrder.getOrderId(), "Возврат", paidOrder.getVersion());
+        assertThat(taxOutboxRelayService.relayPending(10).processed()).isEqualTo(2);
+        var refunds = taxJdbcTemplate.queryForList("""
+                select amount, original_idempotency_key
+                from tax.tax_receipt_job where order_id = ? and operation_type = 'refund' order by id
+                """, paidOrder.getOrderId());
+        assertThat(refunds).hasSize(2);
+        for (int i = 0; i < refunds.size(); i++) {
+            assertThat(refunds.get(i)).containsEntry("amount", receipts.get(i).get("amount"))
+                    .containsEntry("original_idempotency_key", receipts.get(i).get("idempotency_key"));
+        }
     }
 
     @Test
@@ -1213,6 +1359,60 @@ class CafehelpApplicationTests {
     }
 
     @Test
+    void bootstrapRequiresConfiguredSecretAndCreatesOnlyOneOwner() throws Exception {
+        List<Integer> personIds = List.of(createPerson("Первый владелец"), createPerson("Второй владелец"));
+        String body = """
+                {"personId": %d, "username": "bootstrap-%d", "password": "test-password"}
+                """;
+        mockMvc.perform(post("/api/auth/bootstrap")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body.formatted(personIds.getFirst(), 0)))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/auth/bootstrap")
+                        .header("X-Bootstrap-Secret", "wrong-secret")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body.formatted(personIds.getFirst(), 0)))
+                .andExpect(status().isForbidden());
+        assertThat(dsl.fetchCount(USER_ACCOUNT)).isZero();
+
+        AtomicInteger nextIndex = new AtomicInteger();
+        List<Boolean> results = runConcurrently(personIds.size(), () -> {
+            int index = nextIndex.getAndIncrement();
+            int httpStatus = mockMvc.perform(post("/api/auth/bootstrap")
+                            .header("X-Bootstrap-Secret", "bootstrap-test-secret")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(body.formatted(personIds.get(index), index)))
+                    .andReturn().getResponse().getStatus();
+
+            assertThat(httpStatus).isIn(200, 403);
+            return httpStatus == 200;
+        });
+
+        assertThat(results).containsExactlyInAnyOrder(true, false);
+        assertThat(dsl.selectFrom(USER_ACCOUNT).fetch())
+                .singleElement().satisfies(account -> {
+                    assertThat(account.getRole()).isEqualTo("OWNER");
+                    assertThat(account.getIsActive()).isTrue();
+                });
+    }
+
+    @Test
+    void existingJwtLosesAccessWhenAccountIsDeactivatedOrDeleted() throws Exception {
+        String token = bearerToken("WORKER");
+        mockMvc.perform(get("/warehouses").header("Authorization", token))
+                .andExpect(status().isOk());
+
+        dsl.update(USER_ACCOUNT).set(USER_ACCOUNT.IS_ACTIVE, false).execute();
+        mockMvc.perform(get("/warehouses").header("Authorization", token))
+                .andExpect(status().isForbidden());
+
+        dsl.deleteFrom(USER_ACCOUNT).execute();
+        mockMvc.perform(get("/warehouses").header("Authorization", token))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     void workerCanReadWarehouses() throws Exception {
         mockMvc.perform(get("/warehouses")
                         .header("Authorization", bearerToken("WORKER")))
@@ -1283,7 +1483,8 @@ class CafehelpApplicationTests {
     }
 
     @Test
-    void insufficientStockDoesNotBlockPaidOrderAndIsReportedAsShortage() {
+    @ExtendWith(OutputCaptureExtension.class)
+    void insufficientStockIsLoggedAsShortageAndReportUsesActualWriteOff(CapturedOutput output) {
         OrderFixture fixture = createOrderFixture(2.0, 5.0);
         OrderDTO request = orderRequest(fixture.shiftId(), fixture.dishId(), true);
 
@@ -1294,6 +1495,10 @@ class CafehelpApplicationTests {
         assertThat(created.getItems()).hasSize(1);
         assertThat(wareHouseService.getAvailableQuantity(fixture.warehouseId(), fixture.productId()))
                 .isZero();
+        assertThat(output.getAll()).contains(
+                "Неполное списание заказа " + created.getOrderId() + " со склада " + fixture.warehouseId()
+                        + ": продукт " + fixture.productId() + ", не хватило 3.000000"
+        );
 
         InventoryShiftReportDTO report = inventoryShiftReportService.getReport(
                 fixture.warehouseId(),
@@ -1304,11 +1509,10 @@ class CafehelpApplicationTests {
                 .findFirst()
                 .orElseThrow();
 
-        assertThat(productRow.getSoldQty()).isEqualTo(5.0);
-        assertThat(productRow.getExpectedQty()).isEqualTo(-3.0);
+        assertThat(productRow.getSoldQty()).isEqualTo(2.0);
+        assertThat(productRow.getExpectedQty()).isZero();
         assertThat(productRow.getSystemQty()).isZero();
-        assertThat(productRow.getShortageQty()).isEqualTo(3.0);
-        assertThat(productRow.getShortageFlag()).isTrue();
+        assertThat(report.getSales()).singleElement().satisfies(item -> assertThat(item.getQty()).isEqualTo(1));
     }
 
     @Test
@@ -1328,7 +1532,7 @@ class CafehelpApplicationTests {
     }
 
     @Test
-    void paymentConsumesAvailableStockOnlyOnceAndKeepsShortageVisible() {
+    void paymentWritesOffOnlyOnceEvenAfterRecipeChanges() {
         OrderFixture fixture = createOrderFixture(2.0, 5.0);
         OrderDTO created = orderService.createOrder(
                 orderRequest(fixture.shiftId(), fixture.dishId(), false)
@@ -1346,6 +1550,13 @@ class CafehelpApplicationTests {
         assertThat(wareHouseService.getAvailableQuantity(fixture.warehouseId(), fixture.productId()))
                 .isZero();
 
+        dsl.execute("UPDATE sales.techproduct SET weight = 100 WHERE productid = ?", fixture.productId());
+        int otherWarehouse = returningId(
+                "INSERT INTO sales.warehouse (warehousename, is_main) VALUES ('Other warehouse', false) RETURNING warehouseid"
+        );
+        dsl.execute("INSERT INTO sales.productwarehouse (warehouseid, productid, quantity) VALUES (?, ?, 8)",
+                otherWarehouse, fixture.productId());
+
         InventoryShiftReportRowDTO productRow = inventoryShiftReportService
                 .getReport(fixture.warehouseId(), fixture.shiftId())
                 .getRows()
@@ -1354,8 +1565,42 @@ class CafehelpApplicationTests {
                 .findFirst()
                 .orElseThrow();
 
-        assertThat(productRow.getShortageQty()).isEqualTo(3.0);
-        assertThat(productRow.getShortageFlag()).isTrue();
+        assertThat(productRow.getSoldQty()).isEqualTo(2.0);
+        assertThat(productRow.getExpectedQty()).isZero();
+        InventoryShiftReportDTO otherReport = inventoryShiftReportService.getReport(otherWarehouse, fixture.shiftId());
+        assertThat(otherReport.getRows()).singleElement().satisfies(row -> {
+            assertThat(row.getSoldQty()).isZero();
+            assertThat(row.getExpectedQty()).isEqualTo(8.0);
+        });
+    }
+
+    @Test
+    void applyingPartialCountSavesAllRowsAndChangesOnlyCountedStock() {
+        OrderFixture fixture = createOrderFixture(5.0, 1.0);
+        int omittedProduct = returningId(
+                """
+                INSERT INTO sales.product (productname, productprice, waste, isfavourite, unit, base_unit, unit_factor)
+                VALUES ('Uncounted product', 10, 0, false, 'g', 'g', 1)
+                RETURNING productid
+                """
+        );
+        dsl.execute("INSERT INTO sales.productwarehouse (warehouseid, productid, quantity) VALUES (?, ?, 8)",
+                fixture.warehouseId(), omittedProduct);
+        var row = new InventoryShiftReportActualRowDTO();
+        row.setProductId(fixture.productId());
+        row.setActualQty(3.0);
+        var request = new InventoryShiftReportApplyRequestDTO();
+        request.setShiftId(fixture.shiftId());
+        request.setRows(List.of(row));
+
+        var report = inventoryShiftReportService.applyActualBalances(fixture.warehouseId(), request);
+
+        assertThat(report.getRows()).hasSize(2).anySatisfy(savedRow -> {
+            assertThat(savedRow.getProductId()).isEqualTo(omittedProduct);
+            assertThat(savedRow.getActualQty()).isEqualTo(8.0);
+        });
+        assertThat(wareHouseService.getAvailableQuantity(fixture.warehouseId(), fixture.productId())).isEqualTo(3.0);
+        assertThat(wareHouseService.getAvailableQuantity(fixture.warehouseId(), omittedProduct)).isEqualTo(8.0);
     }
 
     @Test
@@ -1420,6 +1665,45 @@ class CafehelpApplicationTests {
     }
 
     @Test
+    void addingDishesRecalculatesAutomaticConsumablesAndKeepsManualOverrides() {
+        OrderFixture fixture = createOrderFixture(10.0, 3.0);
+        int automaticId = createStandaloneProduct("Автоматический расходник");
+        int manualId = createStandaloneProduct("Ручной расходник");
+        for (int productId : List.of(automaticId, manualId)) {
+            ConsumableRuleDTO rule = new ConsumableRuleDTO();
+            rule.setItemType("consumable");
+            rule.setBasis("per_menu_item");
+            rule.setDefaultQuantity(BigDecimal.ONE);
+            rule.setTriggerQuantity(BigDecimal.ONE);
+            consumableService.configure(productId, rule);
+        }
+
+        OrderConsumableDTO override = new OrderConsumableDTO();
+        override.setProductId(manualId);
+        override.setActualQuantity(BigDecimal.valueOf(3));
+        override.setSurchargeAmount(new BigDecimal("5.00"));
+        OrderDTO request = orderRequest(fixture.shiftId(), fixture.dishId(), false);
+        request.setConsumables(List.of(override));
+        OrderDTO order = orderService.createOrder(request);
+        OrderDishDTO extra = request.getItems().getFirst();
+        extra.setQty(2);
+        OrderDTO updated = orderService.addDishesToOrder(order.getOrderId(), List.of(extra));
+
+        assertThat(updated.getAmount()).isEqualTo(65.0);
+        assertThat(updated.getConsumables()).filteredOn(row -> row.getProductId() == automaticId)
+                .singleElement().satisfies(row -> {
+                    assertThat(row.getSuggestedQuantity()).isEqualByComparingTo("3");
+                    assertThat(row.getActualQuantity()).isEqualByComparingTo("3");
+                });
+        assertThat(updated.getConsumables()).filteredOn(row -> row.getProductId() == manualId)
+                .singleElement().satisfies(row -> {
+                    assertThat(row.getActualQuantity()).isEqualByComparingTo("3");
+                    assertThat(row.getSurchargeAmount()).isEqualByComparingTo("5.00");
+                    assertThat(row.getManualOverride()).isTrue();
+                });
+    }
+
+    @Test
     void unpaidOrderCancellationIsSoftIdempotentAndExcludedFromInventoryReport() {
         OrderFixture fixture = createOrderFixture(10.0, 3.0);
         OrderDTO created = orderService.createOrder(
@@ -1454,6 +1738,20 @@ class CafehelpApplicationTests {
                 .findFirst()
                 .orElseThrow()
                 .getSoldQty()).isZero();
+    }
+
+    @Test
+    void paidOrderCannotBeCancelledAfterShiftCloses() {
+        OrderFixture fixture = createOrderFixture(10.0, 3.0);
+        OrderDTO order = orderService.createOrder(orderRequest(fixture.shiftId(), fixture.dishId(), true));
+        shiftService.closeShift(fixture.shiftId(), BigDecimal.ZERO);
+
+        assertThatThrownBy(() -> orderService.cancelOrder(order.getOrderId(), "Возврат", order.getVersion()))
+                .isInstanceOf(OrderStateConflictException.class)
+                .hasMessageContaining("закрытой смены");
+        assertThat(orderService.getOrderById(order.getOrderId()).getCancelledAt()).isNull();
+        assertThat(dsl.fetchValue("select count(*) from sales.tax_outbox where event_type = 'order_refund'"))
+                .isEqualTo(0L);
     }
 
     @Test
@@ -1634,6 +1932,52 @@ class CafehelpApplicationTests {
         assertThat(closed.getIncome()).isEqualTo(20.0);
         assertThat(closed.getExpenses()).isEqualByComparingTo("3.00");
         assertThat(closed.getProfit()).isEqualByComparingTo("7.00");
+    }
+
+    @Test
+    void deliveryMoneyIsExcludedFromShiftRevenueAndIncome() {
+        OrderFixture fixture = createOrderFixture(20.0, 3.0);
+        OrderDTO delivery = orderRequest(fixture.shiftId(), fixture.dishId(), true);
+        delivery.setType(true);
+        // Касса присылает итог к оплате: блюдо 20 ₽ + доставка 150 ₽.
+        delivery.setAmount(170.0);
+        OrderDTO created = orderService.createOrder(delivery);
+
+        @SuppressWarnings("unchecked")
+        var totals = (java.util.Map<String, Object>) shiftService
+                .buildZReport(fixture.shiftId())
+                .get("totals");
+        double itemsAmount = (Double) totals.get("itemsAmount");
+        assertThat(created.getAmount()).isEqualTo(itemsAmount + 150.0);
+        assertThat((Double) totals.get("deliveryExpense")).isEqualTo(150.0);
+        assertThat((Double) totals.get("revenue")).isEqualTo(itemsAmount);
+
+        ShiftRecord closed = shiftService.closeShift(fixture.shiftId(), BigDecimal.ZERO);
+        assertThat(closed.getIncome()).isEqualTo(itemsAmount);
+    }
+
+    @Test
+    void fullyDiscountedOrderContributesNoShiftIncome() {
+        OrderFixture fixture = createOrderFixture(10.0, 3.0);
+        OrderDTO request = orderRequest(fixture.shiftId(), fixture.dishId(), true);
+        request.setDiscountAmount(new BigDecimal("20.00"));
+        assertThat(orderService.createOrder(request).getAmount()).isZero();
+
+        assertThat(shiftService.getShiftById(fixture.shiftId()).income).isZero();
+        assertThat(shiftService.closeShift(fixture.shiftId(), BigDecimal.ZERO).getIncome()).isZero();
+    }
+
+    @Test
+    void openShiftReportCalculatesCurrentProfit() {
+        OrderFixture fixture = createOrderFixture(10.0, 3.0);
+        dsl.execute("update sales.shift set profit = 0 where id = ?", fixture.shiftId());
+        orderService.createOrder(orderRequest(fixture.shiftId(), fixture.dishId(), true));
+
+        @SuppressWarnings("unchecked")
+        var totals = (java.util.Map<String, Object>) shiftService
+                .buildZReport(fixture.shiftId())
+                .get("totals");
+        assertThat((BigDecimal) totals.get("profit")).isEqualByComparingTo("10.00");
     }
 
     @Test
@@ -2066,6 +2410,48 @@ class CafehelpApplicationTests {
     }
 
     @Test
+    void backdatedReceiptKeepsCurrentSupplierPriceAndInsertsClosedHistory() {
+        InventoryFixture fixture = createInventoryFixture(0.0, false);
+        int supplierId = returningId(
+                "INSERT INTO sales.supplier (suppliername, communication) VALUES ('Supplier', '') RETURNING supplierid"
+        );
+        dsl.execute("INSERT INTO sales.product_supplier (product_id, supplier_id) VALUES (?, ?)",
+                fixture.productId(), supplierId);
+        LocalDateTime earlier = LocalDateTime.of(2026, 8, 1, 0, 0);
+        LocalDateTime later = earlier.plusDays(2);
+        var request = new MovementRequestDTO();
+        request.setDocType("receipt");
+        request.setToWarehouseId(fixture.firstWarehouseId());
+        request.setProductId(fixture.productId());
+        request.setSupplierId(supplierId);
+        request.setQuantity(1.0);
+        request.setDocDate(later);
+        request.setUnitPrice(120.0);
+        movementService.createMovement(request);
+        request.setDocDate(earlier);
+        request.setUnitPrice(75.0);
+        movementService.createMovement(request);
+
+        var prices = dsl.fetch("""
+                SELECT price, valid_from, valid_to FROM sales.supplier_price_history
+                WHERE product_id = ? AND supplier_id = ? ORDER BY valid_from
+                """, fixture.productId(), supplierId);
+        assertThat(prices).hasSize(2);
+        assertThat(prices.get(0).get("valid_from", LocalDateTime.class)).isEqualTo(earlier);
+        assertThat(prices.get(0).get("valid_to", LocalDateTime.class)).isEqualTo(later);
+        assertThat(prices.get(1).get("valid_to")).isNull();
+        var offer = dsl.fetchOne("SELECT default_price, last_price_at FROM sales.product_supplier WHERE product_id = ? AND supplier_id = ?",
+                fixture.productId(), supplierId);
+        assertThat(offer.get("default_price", BigDecimal.class)).isEqualByComparingTo("120.0");
+        assertThat(offer.get("last_price_at", LocalDateTime.class)).isEqualTo(later);
+
+        request.setDocDate(null);
+        LocalDateTime before = businessTime.now();
+        var current = movementService.createMovement(request);
+        assertThat(current.getDocDate()).isBetween(before, businessTime.now());
+    }
+
+    @Test
     void oppositeTransfersUseStableLockOrderAndPreserveTotalStock() throws Exception {
         InventoryFixture fixture = createInventoryFixture(10.0, true);
         dsl.execute(
@@ -2158,7 +2544,11 @@ class CafehelpApplicationTests {
     }
 
     private String bearerToken(String role) {
-        return "Bearer " + jwtService.generateToken(role.toLowerCase(), 1, 1, role);
+        String username = role.toLowerCase();
+        var account = dsl.selectFrom(USER_ACCOUNT).where(USER_ACCOUNT.USERNAME.eq(username)).fetchOne();
+        int personId = account == null ? createPerson(username) : account.getPersonid();
+        int accountId = account == null ? createAccount(personId, username, role) : account.getId();
+        return "Bearer " + jwtService.generateToken(username, accountId, personId, role);
     }
 
     private OrderFixture createOrderFixture(double stockQty, double requiredQty) {
@@ -2218,12 +2608,15 @@ class CafehelpApplicationTests {
                 productId,
                 stockQty
         );
+        LocalDateTime start = businessTime.now().minusMinutes(1);
         Integer shiftId = returningId(
                 """
                 INSERT INTO sales.shift (data, starttime)
-                VALUES (current_date, localtime - interval '1 minute')
+                VALUES (?, ?)
                 RETURNING id
-                """
+                """,
+                start.toLocalDate(),
+                start.toLocalTime()
         );
         shiftInventorySnapshotService.captureSnapshotForShift(shiftId);
 
@@ -2463,7 +2856,7 @@ class CafehelpApplicationTests {
 
     private static void handlePartnerRequest(HttpExchange exchange) {
         try (exchange) {
-            exchange.getRequestBody().readAllBytes();
+            PARTNER_REQUESTS.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             PARTNER_IDEMPOTENCY_KEYS.add(exchange.getRequestHeaders().getFirst("Idempotency-Key"));
             String mode = PARTNER_MODE.get();
             if ("TIMEOUT".equals(mode)) {

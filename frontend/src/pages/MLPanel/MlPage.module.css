@@ -3,126 +3,13 @@
     margin: 0 auto;
 }
 
-.hero {
-    position: relative;
-    display: flex;
-    min-height: 210px;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: 32px;
-    overflow: hidden;
-    border-radius: var(--radius-lg);
-    background:
-        radial-gradient(circle at 88% 4%, rgba(191, 226, 205, 0.22), transparent 28%),
-        linear-gradient(135deg, #17241f 0%, #213d32 100%);
-    padding: clamp(26px, 4vw, 48px);
-    color: #fff;
-    box-shadow: var(--shadow-md);
-}
-
-.hero::after {
-    position: absolute;
-    right: -55px;
-    bottom: -82px;
-    width: 260px;
-    height: 260px;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 50%;
-    content: "";
-}
-
-.heroCopy,
-.heroActions {
-    position: relative;
-    z-index: 1;
-}
-
-.heroCopy {
-    max-width: 700px;
-}
-
 .eyebrow {
     margin: 0 0 9px;
-    color: #9fd6b8;
+    color: var(--color-accent-strong);
     font-size: 11px;
     font-weight: 800;
     letter-spacing: 0.15em;
     text-transform: uppercase;
-}
-
-.hero h1 {
-    max-width: 670px;
-    margin: 0;
-    font-family: var(--font-display);
-    font-size: clamp(32px, 4.2vw, 58px);
-    font-weight: 700;
-    letter-spacing: -0.035em;
-    line-height: 0.98;
-    text-wrap: balance;
-}
-
-.subtitle {
-    max-width: 650px;
-    margin: 18px 0 0;
-    color: rgba(255, 255, 255, 0.72);
-    font-size: 15px;
-    line-height: 1.55;
-}
-
-.heroActions {
-    display: flex;
-    min-width: 250px;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 12px;
-}
-
-.modelStatus {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    color: rgba(255, 255, 255, 0.72);
-    font-size: 12px;
-    font-weight: 700;
-}
-
-.modelStatus i {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: #7ad19f;
-    box-shadow: 0 0 0 5px rgba(122, 209, 159, 0.12);
-}
-
-.trainButton {
-    display: inline-flex;
-    min-height: 46px;
-    align-items: center;
-    justify-content: center;
-    gap: 9px;
-    border: 1px solid rgba(255, 255, 255, 0.24);
-    border-radius: var(--radius-sm);
-    background: #f4b45f;
-    padding: 10px 16px;
-    color: #17241f;
-    cursor: pointer;
-    font-weight: 800;
-    transition:
-        background-color 160ms ease,
-        transform 160ms ease;
-}
-
-.trainButton:hover:not(:disabled) {
-    background: #ffc578;
-}
-
-.trainButton:active:not(:disabled) {
-    transform: translateY(1px);
-}
-
-.trainButton:disabled {
-    cursor: wait;
-    opacity: 0.76;
 }
 
 .trainingStatus {
@@ -592,47 +479,12 @@
 }
 
 @media (max-width: 1100px) {
-    .hero {
-        align-items: flex-start;
-        flex-direction: column;
-    }
-
-    .heroActions {
-        width: 100%;
-        flex-direction: row;
-        align-items: center;
-        justify-content: space-between;
-    }
-
     .generateGrid {
         grid-template-columns: 1fr;
     }
 }
 
 @media (max-width: 700px) {
-    .hero {
-        min-height: 0;
-        border-radius: var(--radius-md);
-        padding: 24px 20px;
-    }
-
-    .hero h1 {
-        font-size: clamp(31px, 10vw, 44px);
-    }
-
-    .heroActions {
-        align-items: stretch;
-        flex-direction: column;
-    }
-
-    .modelStatus {
-        align-self: flex-start;
-    }
-
-    .trainButton {
-        width: 100%;
-    }
-
     .tabs {
         margin: 16px 0 20px;
     }
@@ -661,14 +513,6 @@
 }
 
 @media (max-width: 430px) {
-    .hero h1 {
-        font-size: 31px;
-    }
-
-    .subtitle {
-        font-size: 14px;
-    }
-
     .tab {
         min-height: 44px;
         font-size: 13px;
@@ -699,7 +543,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .trainButton,
     .tab {
         transition: none;
     }

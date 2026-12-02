@@ -33,9 +33,10 @@ export default function ConsignmentItemsModal({
     const closeButtonRef = useRef(null);
     const errorRef = useRef(null);
     const onCloseRef = useRef(onClose);
-    const busyRef = useRef(loading || adding || posting || deletingLineId != null);
+    const actionBusy = adding || posting || deletingLineId != null;
+    const busyRef = useRef(loading || actionBusy);
     onCloseRef.current = onClose;
-    busyRef.current = loading || adding || posting || deletingLineId != null;
+    busyRef.current = loading || actionBusy;
 
     useEffect(() => {
         const previousOverflow = document.body.style.overflow;
@@ -106,7 +107,7 @@ export default function ConsignmentItemsModal({
                         ref={closeButtonRef}
                         type="button"
                         className={styles.closeButton}
-                        onClick={onClose}
+                        onClick={() => onClose()}
                         disabled={busyRef.current}
                     >
                         Закрыть
@@ -179,14 +180,14 @@ export default function ConsignmentItemsModal({
                                                             <button
                                                                 type="button"
                                                                 onClick={onCancelDeleteLine}
-                                                                disabled={deletingLineId != null}
+                                                                disabled={actionBusy}
                                                             >
                                                                 Нет
                                                             </button>
                                                             <button
                                                                 type="button"
                                                                 onClick={() => onConfirmDeleteLine(line.consProductId)}
-                                                                disabled={deletingLineId != null}
+                                                                disabled={actionBusy}
                                                             >
                                                                 {deletingLineId === line.consProductId ? "Удаляем…" : "Да"}
                                                             </button>
@@ -196,6 +197,7 @@ export default function ConsignmentItemsModal({
                                                             type="button"
                                                             className={styles.deleteLineButton}
                                                             onClick={() => onRequestDeleteLine(line.consProductId)}
+                                                            disabled={actionBusy}
                                                             aria-label={`Удалить позицию «${line.productName}»`}
                                                         >
                                                             Удалить
@@ -267,7 +269,7 @@ export default function ConsignmentItemsModal({
                                     />
                                 </label>
 
-                                <button type="submit" className={styles.primaryButton} disabled={adding}>
+                                <button type="submit" className={styles.primaryButton} disabled={actionBusy}>
                                     {adding ? "Добавляем…" : "Добавить позицию"}
                                 </button>
                             </div>
@@ -314,7 +316,7 @@ export default function ConsignmentItemsModal({
                                 type="button"
                                 className={styles.postButton}
                                 onClick={onPost}
-                                disabled={posting || lines.length === 0}
+                                disabled={actionBusy || lines.length === 0}
                             >
                                 {posting ? "Проводим…" : "Провести на склад"}
                             </button>

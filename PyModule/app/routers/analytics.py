@@ -1,5 +1,5 @@
 import logging
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -38,19 +38,23 @@ def get_java_client() -> JavaApiClient:
 def _build_dashboard(
     sales_data: list[dict[str, Any]],
     time_range: TimeRange,
+    range_end: datetime,
+    top_limit: int,
+    top_sort: TopRollSort,
 ) -> dict[str, Any]:
     frame = process_sales_data(sales_data)
     model_accuracy = service.get_confidence_score()
-    top_rolls = analyze_top_rolls(frame, time_range)
+    top_rolls = analyze_top_rolls(frame, time_range, top_limit, sort_by=top_sort, range_end=range_end)
     return {
         "kpi": calculate_kpi(
             frame,
             time_range,
             model_accuracy=model_accuracy,
+            range_end=range_end,
         ),
         "top_rolls": top_rolls,
-        "sales_trend": generate_sales_trend(frame, time_range),
-        "insights": generate_insights(frame, top_rolls, time_range),
+        "sales_trend": generate_sales_trend(frame, time_range, range_end=range_end),
+        "insights": generate_insights(frame, top_rolls, time_range, range_end=range_end),
         "time_range": time_range,
         "generated_at": datetime.now().isoformat(),
         "data_source": "CafeHelp sales database",
@@ -71,6 +75,9 @@ async def _load_dashboard(
     java_client: JavaApiClient,
     start_date: date | None = None,
     end_date: date | None = None,
+    *,
+    top_limit: int = 10,
+    top_sort: TopRollSort = "sales",
 ) -> dict[str, Any]:
     effective_end = end_date or datetime.now().date()
     effective_start = start_date or (
@@ -99,7 +106,10 @@ async def _load_dashboard(
             detail="Java API вернул некорректный формат продаж",
         )
     try:
-        return await run_in_threadpool(_build_dashboard, sales_data, time_range)
+        range_end = datetime.combine(effective_end + timedelta(days=1), time.min)
+        return await run_in_threadpool(
+            _build_dashboard, sales_data, time_range, range_end, top_limit, top_sort
+        )
     except ValueError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
@@ -131,12 +141,8 @@ async def get_top_rolls(
     sortBy: Annotated[TopRollSort, Query()] = "sales",
     java_client: JavaApiClient = Depends(get_java_client),
 ) -> list[dict[str, Any]]:
-    dashboard = await _load_dashboard(timeRange, java_client)
-    return sorted(
-        dashboard["top_rolls"],
-        key=lambda item: float(item.get(sortBy, 0)),
-        reverse=True,
-    )[:limit]
+    dashboard = await _load_dashboard(timeRange, java_client, top_limit=limit, top_sort=sortBy)
+    return dashboard["top_rolls"]
 
 
 @router.get("/sales-trend")

@@ -16,6 +16,7 @@ import { openAppWindow, openPrintDocument } from "../../../utils/desktopWindows"
 import {
     buildReadyAtValue,
     getOrderEditBlockReason,
+    percentOfAmount,
     splitReadyAt,
     toDateInputValue,
     toTimeInputValue
@@ -91,6 +92,8 @@ const expandOrderItemsForApi = (items = []) => {
 
 export default function CashierPage() {
     const loadOrdersRef = useRef(null);
+    const loadOrdersControllerRef = useRef(null);
+    const loadOrdersSeqRef = useRef(0);
     const [orders, setOrders] = useState([]);
     const [currentOrderItems, setCurrentOrderItems] = useState([]);
     const [personCount, setPersonCount] = useState(1);
@@ -100,6 +103,7 @@ export default function CashierPage() {
     const [shiftOpen, setShiftOpen] = useState(false);
     const [currentShift, setCurrentShift] = useState(null);
     const [isLoading, setIsLoading] = useState(true);
+    const [closingShift, setClosingShift] = useState(false);
 
     const [persons, setPersons] = useState([]);
     const [selectedShiftPersons, setSelectedShiftPersons] = useState([]);
@@ -119,9 +123,12 @@ export default function CashierPage() {
     // Заказ, который сейчас редактируется в конструкторе (null — создаём новый).
     const [editingOrder, setEditingOrder] = useState(null);
     const [editBusy, setEditBusy] = useState(false);
+    const [creatingOrder, setCreatingOrder] = useState(false);
     const skipPhoneSyncRef = useRef(false);
     const [deliveryCost, setDeliveryCost] = useState(0);
     const [discountAmount, setDiscountAmount] = useState(0);
+    // Скидка в процентах (например, 5): пока включена, сумма скидки пересчитывается от суммы заказа.
+    const [discountPercent, setDiscountPercent] = useState(null);
     const [paymentType, setPaymentType] = useState(""); // "" (не выбрано) | cash | transfer | unpaid
     const [deliveryPhone, setDeliveryPhone] = useState("");
     const [deliveryAddress, setDeliveryAddress] = useState("");
@@ -134,6 +141,7 @@ export default function CashierPage() {
     const [showClientPickerModal, setShowClientPickerModal] = useState(false);
     const [clientPickerSearch, setClientPickerSearch] = useState("");
     const [newClient, setNewClient] = useState({ fullName: "", number: "" });
+    const [creatingClient, setCreatingClient] = useState(false);
 
     const [debtPaymentDate, setDebtPaymentDate] = useState("");
     const [showDatePicker, setShowDatePicker] = useState(false);
@@ -156,11 +164,12 @@ export default function CashierPage() {
     useEffect(() => {
         if (orderItemsForPreview.length === 0) {
             setOrderConsumables([]);
+            setConsumablesLoading(false);
             return undefined;
         }
+        setConsumablesLoading(true);
         const controller = new AbortController();
         const timer = window.setTimeout(async () => {
-            setConsumablesLoading(true);
             try {
                 const response = await fetch(API_CONSUMABLES_PREVIEW, {
                     method: "POST",
@@ -298,8 +307,7 @@ export default function CashierPage() {
         // Устанавливаем минимальную дату как сегодня
         const today = new Date();
         today.setDate(today.getDate() + 1);
-        const tomorrow = today.toISOString().split('T')[0];
-        setDebtPaymentDate(tomorrow);
+        setDebtPaymentDate(toDateInputValue(today));
     }, []);
 
     // Сохраняем состояние смены в localStorage при изменении
@@ -434,14 +442,22 @@ export default function CashierPage() {
     const loadOrdersForShift = async (shiftId) => {
         if (!shiftId) return;
 
+        loadOrdersControllerRef.current?.abort();
+        const controller = new AbortController();
+        loadOrdersControllerRef.current = controller;
+        const requestId = ++loadOrdersSeqRef.current;
+
         try {
-            const response = await fetch(API_ORDERS);
+            const response = await fetch(API_ORDERS, { signal: controller.signal });
+            if (!response.ok) {
+                throw new Error(`Не удалось загрузить заказы: ${describeHttpStatus(response.status)}`);
+            }
             const allOrders = await response.json();
+            if (controller.signal.aborted || requestId !== loadOrdersSeqRef.current) return;
 
             if (Array.isArray(allOrders)) {
                 // Фильтруем заказы по shiftId
                 const filtered = allOrders.filter(o => o.shiftId === shiftId);
-                console.log("Загружено заказов для смены", shiftId, ":", filtered.length);
 
                 // Сортируем заказы: сначала неготовые, потом готовые, затем выданные
                 const sortedOrders = filtered.sort((a, b) => {
@@ -475,6 +491,7 @@ export default function CashierPage() {
                 localStorage.setItem(`orders_shift_${shiftId}`, JSON.stringify(sortedOrders));
             }
         } catch (e) {
+            if (e?.name === "AbortError" || requestId !== loadOrdersSeqRef.current) return;
             console.error("Ошибка загрузки заказов", e);
 
             // Пробуем восстановить из localStorage
@@ -513,6 +530,7 @@ export default function CashierPage() {
             return () => {
                 clearInterval(interval);
                 window.removeEventListener('focus', handleFocus);
+                loadOrdersControllerRef.current?.abort();
             };
         }
     }, [shiftOpen, currentShift]);
@@ -529,7 +547,7 @@ export default function CashierPage() {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-                data: new Date().toISOString().slice(0, 10),
+                data: toDateInputValue(),
                 startTime: new Date().toTimeString().slice(0, 8),
                 endTime: null,
                 income: 0,
@@ -573,9 +591,6 @@ export default function CashierPage() {
 
         // Загружаем заказы для смены
         loadOrdersForShift(shift.shiftId)
-            .then(() => {
-                console.log("Смена успешно открыта");
-            })
             .catch(e => {
                 console.error("Ошибка открытия смены:", e);
                 alert(`Смена открыта, но заказы не загрузились: ${e.message || "неизвестная ошибка"}`);
@@ -596,9 +611,9 @@ export default function CashierPage() {
     };
 
     const finalizeCloseShift = () => {
-        if (!currentShift) return;
+        if (!currentShift || closingShift) return;
 
-        setIsLoading(true);
+        setClosingShift(true);
 
         const expenses = Number(currentShift.expenses || 0);
         fetch(`${API_SHIFTS}/${currentShift.shiftId}/close?expenses=${encodeURIComponent(expenses)}`, {
@@ -637,7 +652,7 @@ export default function CashierPage() {
                 console.error("Ошибка закрытия смены:", e);
                 alert(e.message || "Не удалось закрыть смену");
             })
-            .finally(() => setIsLoading(false));
+            .finally(() => setClosingShift(false));
     };
 
     const printZReport = async () => {
@@ -657,64 +672,96 @@ export default function CashierPage() {
                 ? report.workers.join(", ")
                 : "Не указаны";
 
-            const lines = [];
-            lines.push("Z-ОТЧЕТ");
-            lines.push(`Дата: ${report.date || "-"}`);
-            lines.push(`Смена №: ${report.shiftId}`);
-            lines.push(`Начало: ${report.startTime || "-"}`);
-            lines.push(`Конец: ${report.endTime || "-"}`);
-            lines.push(`Работники: ${workers}`);
-            lines.push("");
-            lines.push("ЗАКАЗЫ:");
+            const money = (value) => `${formatTicketMoney(value)} ₽`;
+            const row = (label, value, { size = 14, weight = 700, top = 3 } = {}) => `
+                <div style="display:flex;justify-content:space-between;align-items:baseline;gap:6px;margin-top:${top}px;font-size:${size}px;font-weight:${weight};line-height:1.25;">
+                    <span style="word-break:break-word;">${escapeHtml(label)}</span>
+                    <span style="white-space:nowrap;text-align:right;">${escapeHtml(String(value))}</span>
+                </div>
+            `;
+            const text = (value, { size = 14, weight = 700, top = 3, align = "left" } = {}) => `
+                <div style="margin-top:${top}px;font-size:${size}px;font-weight:${weight};line-height:1.25;text-align:${align};word-break:break-word;">${escapeHtml(value)}</div>
+            `;
+            const divider = (style = "solid") => `<div style="margin:6px 0;border-top:1px ${style} #000;"></div>`;
 
-            (report.orders || []).forEach((order) => {
-                lines.push(
-                    `Заказ #${order.orderId} | ${order.isDelivery ? "Доставка" : "По месту"} | `
-                    + `Оплата: ${order.paymentType || "-"} | Сумма: ${Number(order.orderAmount || 0).toFixed(2)} ₽`
-                );
-                (order.items || []).forEach((item) => {
-                    lines.push(
-                        `  - ${item.dishName}: ${item.qty} x ${Number(item.price || 0).toFixed(2)} = ${Number(item.sum || 0).toFixed(2)} ₽`
-                    );
-                });
-                if (Number(order.deliveryExpense || 0) > 0) {
-                    lines.push(`    Доставка: ${Number(order.deliveryExpense).toFixed(2)} ₽`);
-                }
+            const orderBlocks = (report.orders || []).map((order) => {
+                const items = (order.items || []).map((item) => `
+                    <div style="margin-top:3px;">
+                        ${text(item.dishName || "Позиция", { size: 13, top: 0 })}
+                        ${row(`${item.qty} x ${formatTicketMoney(item.price)}`, money(item.sum), { size: 13, weight: 600, top: 0 })}
+                    </div>
+                `).join("");
                 const debtMark = describeDebt(order);
-                if (debtMark) {
-                    lines.push(`    ${debtMark}`);
-                }
-                lines.push("");
-            });
+                return `
+                    <div style="padding:5px 0;border-bottom:1px dashed #000;">
+                        ${row(`Заказ #${order.orderId}`, money(order.orderAmount), { size: 15, weight: 900, top: 0 })}
+                        ${text(`${order.isDelivery ? "Доставка" : "По месту"} · Оплата: ${order.paymentType || "-"}`, { size: 13, top: 1 })}
+                        ${items}
+                        ${Number(order.deliveryExpense || 0) > 0 ? row("Доставка", money(order.deliveryExpense), { size: 13 }) : ""}
+                        ${debtMark ? text(debtMark, { size: 13, weight: 800 }) : ""}
+                    </div>
+                `;
+            }).join("");
 
-            lines.push("ИТОГИ:");
-            lines.push(`Заказов: ${report.totals?.ordersCount ?? 0}`);
-            lines.push(`Оплачено: ${report.totals?.paidOrdersCount ?? 0}`);
-            lines.push(`Не оплачено: ${report.totals?.unpaidOrdersCount ?? 0}`);
-            lines.push(`Позиции блюд (шт): ${report.totals?.dishesCount ?? 0}`);
-            lines.push(`Сумма по блюдам: ${Number(report.totals?.itemsAmount || 0).toFixed(2)} ₽`);
-            lines.push(`Траты на доставку: ${Number(report.totals?.deliveryExpense || 0).toFixed(2)} ₽`);
-            lines.push(`Общая выручка: ${Number(report.totals?.revenue || 0).toFixed(2)} ₽`);
-            lines.push(`Неоплаченная сумма: ${Number(report.totals?.unpaidAmount || 0).toFixed(2)} ₽`);
-            if (Number(report.totals?.debtOrdersCount || 0) > 0) {
-                lines.push(`В долг: ${Number(report.totals?.debtAmount || 0).toFixed(2)} ₽`);
-                lines.push(`  из них погашено: ${Number(report.totals?.debtRepaidAmount || 0).toFixed(2)} ₽`);
-                lines.push(`  остаток долга: ${Number(report.totals?.debtOutstandingAmount || 0).toFixed(2)} ₽`);
-            }
-            lines.push(`Себестоимость: ${Number(report.totals?.cost || 0).toFixed(2)} ₽`);
-            lines.push(`Расходы смены: ${Number(report.totals?.expenses || 0).toFixed(2)} ₽`);
-            lines.push(`Прибыль: ${Number(report.totals?.profit || 0).toFixed(2)} ₽`);
+            const totals = report.totals || {};
+            const hasDebt = Number(totals.debtOrdersCount || 0) > 0;
+            const totalsRows = [
+                row("Заказов", totals.ordersCount ?? 0),
+                row("Оплачено", totals.paidOrdersCount ?? 0),
+                row("Не оплачено", totals.unpaidOrdersCount ?? 0),
+                row("Позиции блюд (шт)", totals.dishesCount ?? 0),
+                row("Сумма по блюдам", money(totals.itemsAmount)),
+                row("Траты на доставку", money(totals.deliveryExpense)),
+                row("Выручка (без доставки)", money(totals.revenue), { size: 16, weight: 900, top: 5 }),
+                row("Неоплаченная сумма", money(totals.unpaidAmount)),
+                hasDebt ? row("В долг", money(totals.debtAmount)) : "",
+                hasDebt ? row("· из них погашено", money(totals.debtRepaidAmount), { size: 13 }) : "",
+                hasDebt ? row("· остаток долга", money(totals.debtOutstandingAmount), { size: 13 }) : "",
+                row("Себестоимость", money(totals.cost)),
+                row("Расходы смены", money(totals.expenses)),
+                row("Прибыль", money(totals.profit), { size: 16, weight: 900, top: 5 }),
+            ].join("");
 
-            const reportText = escapeHtml(lines.join("\n"));
+            const title = `Z-Отчет смены ${report.shiftId}`;
             await openPrintDocument({
-                title: `Z-Отчет смены ${report.shiftId}`,
-                width: 800,
+                title,
+                width: 420,
                 height: 900,
                 html: `
                 <html>
-                  <head><title>Z-Отчет смены ${report.shiftId}</title></head>
-                  <body style="font-family: Consolas, monospace; white-space: pre-wrap; padding: 16px;">
-${reportText}
+                  <head>
+                    <meta charset="UTF-8" />
+                    <title>${escapeHtml(title)}</title>
+                    <style>
+                      @page { size: 58mm auto; margin: 0; }
+                      * { box-sizing: border-box; }
+                      body {
+                        margin: 0;
+                        width: 58mm;
+                        padding: 2mm 1.5mm;
+                        font-family: Arial, 'DejaVu Sans', sans-serif;
+                        font-weight: 600;
+                        color: #111;
+                        background: #fff;
+                        -webkit-font-smoothing: none;
+                        text-rendering: geometricPrecision;
+                      }
+                    </style>
+                  </head>
+                  <body>
+                    ${text("Z-ОТЧЕТ", { size: 22, weight: 900, top: 0, align: "center" })}
+                    ${divider()}
+                    ${row("Дата", report.date || "-")}
+                    ${row("Смена №", report.shiftId)}
+                    ${row("Начало", report.startTime || "-")}
+                    ${row("Конец", report.endTime || "-")}
+                    ${text(`Работники: ${workers}`)}
+                    ${divider()}
+                    ${text("ЗАКАЗЫ", { size: 15, weight: 900, top: 0 })}
+                    ${orderBlocks || text("Заказов нет")}
+                    ${divider()}
+                    ${text("ИТОГИ", { size: 15, weight: 900, top: 0 })}
+                    ${totalsRows}
                   </body>
                 </html>
                 `
@@ -744,6 +791,8 @@ ${reportText}
     };
 
     const createOrder = async (cashReceived = null) => {
+        if (creatingOrder) return;
+
         if (currentOrderItems.length === 0 || !currentShift) {
             alert("Добавьте позиции в заказ!");
             return;
@@ -784,6 +833,7 @@ ${reportText}
             return;
         }
 
+        setCreatingOrder(true);
         try {
             let debtPayment = null;
             if (isDebt && debtPaymentDate) {
@@ -793,7 +843,7 @@ ${reportText}
             const orderPayload = {
                 clientId: selectedClient?.clientId ?? null,
                 shiftId: currentShift.shiftId,
-                date: new Date().toISOString().slice(0, 10),
+                date: toDateInputValue(),
                 amount: total,
                 discountAmount: appliedDiscount,
                 status: false,
@@ -801,6 +851,7 @@ ${reportText}
                 readyAt: readiness.readyAt,
                 duty: isDebt,
                 type: orderType,
+                deliveryCost: orderType ? Number(deliveryCost || 0) : 0,
                 deliveryPhone: requiresContactDetails ? effectivePhone : null,
                 deliveryAddress: requiresContactDetails ? effectiveAddress : null,
                 paymentType,
@@ -812,8 +863,6 @@ ${reportText}
                 consumables: orderConsumables
             };
 
-            console.log("Отправляем заказ на сервер:", orderPayload);
-
             const orderResponse = await fetch(API_ORDERS, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -824,7 +873,6 @@ ${reportText}
             if (!orderResponse.ok) {
                 throw new Error(order?.message || order?.error || `Ошибка создания заказа: ${describeHttpStatus(orderResponse.status)}`);
             }
-            console.log("Создан заказ с orderId:", order.orderId);
             order.paymentType = paymentType;
             order.paid = paymentType !== "unpaid";
             order.cashReceived = order.cashReceived ?? cashReceived;
@@ -850,6 +898,8 @@ ${reportText}
         } catch (e) {
             console.error("Ошибка создания заказа:", e);
             throw e;
+        } finally {
+            setCreatingOrder(false);
         }
     };
 
@@ -862,6 +912,7 @@ ${reportText}
         setOrderType(false);
         setDeliveryCost(0);
         setDiscountAmount(0);
+        setDiscountPercent(null);
         setPaymentType("");
         setDeliveryPhone("");
         setDeliveryAddress("");
@@ -877,7 +928,7 @@ ${reportText}
         // Сбрасываем дату погашения долга на завтра
         const tomorrow = new Date();
         tomorrow.setDate(tomorrow.getDate() + 1);
-        setDebtPaymentDate(tomorrow.toISOString().split('T')[0]);
+        setDebtPaymentDate(toDateInputValue(tomorrow));
     }
 
     // Время готовности для запроса: либо минуты, либо конкретный момент.
@@ -952,6 +1003,7 @@ ${reportText}
         setOrderType(Boolean(fresh.type));
         setDeliveryCost(Number(fresh.deliveryCost || 0));
         setDiscountAmount(Number(fresh.discountAmount || 0));
+        setDiscountPercent(null);
         setDeliveryPhone(fresh.deliveryPhone || "");
         setDeliveryAddress(fresh.deliveryAddress || "");
         setSelectedClient(client);
@@ -1032,11 +1084,13 @@ ${reportText}
     };
 
     const createNewClient = () => {
+        if (creatingClient) return;
         if (!newClient.fullName.trim()) {
             alert("Введите ФИО клиента");
             return;
         }
 
+        setCreatingClient(true);
         fetch(API_CLIENTS, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -1060,7 +1114,8 @@ ${reportText}
             .catch(e => {
                 console.error("Ошибка создания клиента:", e);
                 alert(e.message || "Не удалось создать гостя");
-            });
+            })
+            .finally(() => setCreatingClient(false));
     };
 
     const handleDebtCheckboxChange = (e) => {
@@ -1179,8 +1234,8 @@ ${reportText}
                 o.orderId === orderId
                     ? {
                         ...o,
-                        date_issue: body?.date_issue || body?.dateIssue || new Date().toISOString().slice(0, 10),
-                        dateIssue: body?.dateIssue || body?.date_issue || new Date().toISOString().slice(0, 10)
+                        date_issue: body?.date_issue || body?.dateIssue || toDateInputValue(),
+                        dateIssue: body?.dateIssue || body?.date_issue || toDateInputValue()
                     }
                     : o
             ));
@@ -1397,8 +1452,8 @@ ${reportText}
                         <div style="margin-top:4px;font-size:14px;font-weight:700;">Оплата: ${escapeHtml(paymentLabel)}</div>
                         ${paymentRaw === "cash" && order.cashReceived != null ? `<div style="margin-top:4px;font-size:14px;font-weight:700;">Получено: ${escapeHtml(formatTicketMoney(order.cashReceived))} ₽</div>` : ""}
                         ${paymentRaw === "cash" && order.cashChange != null ? `<div style="margin-top:4px;font-size:14px;font-weight:900;">Сдача: ${escapeHtml(formatTicketMoney(order.cashChange))} ₽</div>` : ""}
-                        ${contactPhone ? `<div style="margin-top:6px;font-size:14px;font-weight:700;word-break:break-word;">Телефон: ${escapeHtml(contactPhone)}</div>` : ""}
-                        ${contactAddress ? `<div style="margin-top:4px;font-size:14px;font-weight:700;word-break:break-word;">Адрес: ${escapeHtml(contactAddress)}</div>` : ""}
+                        ${contactPhone ? `<div style="margin-top:8px;font-size:19px;font-weight:900;line-height:1.25;word-break:break-word;">Телефон: ${escapeHtml(contactPhone)}</div>` : ""}
+                        ${contactAddress ? `<div style="margin-top:6px;font-size:19px;font-weight:900;line-height:1.25;word-break:break-word;">Адрес: ${escapeHtml(contactAddress)}</div>` : ""}
                     </div>
                 </body>
             </html>
@@ -1519,7 +1574,11 @@ ${reportText}
     const grossOrderAmount = orderItemsTotal
         + consumableSurchargeTotal
         + (orderType ? Number(deliveryCost || 0) : 0);
-    const appliedDiscount = Math.min(Math.max(0, Number(discountAmount || 0)), grossOrderAmount);
+    // Процентная скидка считается от позиций и доплат, без доставки.
+    const effectiveDiscountAmount = discountPercent
+        ? percentOfAmount(orderItemsTotal + consumableSurchargeTotal, discountPercent)
+        : discountAmount;
+    const appliedDiscount = Math.min(Math.max(0, Number(effectiveDiscountAmount || 0)), grossOrderAmount);
     const totalOrderAmount = Math.round((grossOrderAmount - appliedDiscount) * 100) / 100;
     const orderItemsForApi = expandOrderItemsForApi(currentOrderItems);
 
@@ -1642,6 +1701,7 @@ ${reportText}
                         onReadyTimeChange={setReadyTime}
                         editingOrderId={editingOrder?.orderId ?? null}
                         editBusy={editBusy}
+                        creatingOrder={creatingOrder}
                         onSaveEdit={saveEditedOrder}
                         onCancelEdit={resetComposer}
                         personCount={personCount}
@@ -1650,9 +1710,21 @@ ${reportText}
                         consumableSurchargeTotal={consumableSurchargeTotal}
                         itemsTotal={orderItemsTotal}
                         total={totalOrderAmount}
-                        discountAmount={discountAmount}
+                        discountAmount={effectiveDiscountAmount}
                         appliedDiscount={appliedDiscount}
-                        onDiscountChange={(value) => setDiscountAmount(Math.max(0, Number(value || 0)))}
+                        discountPercent={discountPercent}
+                        onDiscountChange={(value) => {
+                            setDiscountPercent(null);
+                            setDiscountAmount(Math.max(0, Number(value || 0)));
+                        }}
+                        onDiscountPercentToggle={(percent) => {
+                            if (discountPercent === percent) {
+                                setDiscountPercent(null);
+                                setDiscountAmount(0);
+                            } else {
+                                setDiscountPercent(percent);
+                            }
+                        }}
                         isLoading={isLoading}
                         requiresContactDetails={requiresContactDetails}
                         effectivePhone={effectivePhone}
@@ -1831,21 +1903,27 @@ ${reportText}
                     title="Новый гость"
                     description="Карточка сразу прикрепится к текущему чеку."
                     onClose={() => {
+                        if (creatingClient) return;
                         setShowClientModal(false);
                         setNewClient({ fullName: "", number: "" });
                     }}
                     actions={(
                         <>
-                            <button className={styles.secondaryButton} type="button" onClick={() => setShowClientModal(false)}>
+                            <button
+                                className={styles.secondaryButton}
+                                type="button"
+                                onClick={() => setShowClientModal(false)}
+                                disabled={creatingClient}
+                            >
                                 Отмена
                             </button>
                             <button
                                 className={styles.primaryButton}
                                 type="button"
                                 onClick={createNewClient}
-                                disabled={!newClient.fullName.trim() || isLoading}
+                                disabled={!newClient.fullName.trim() || creatingClient}
                             >
-                                {isLoading ? "Создаём гостя…" : "Создать гостя"}
+                                {creatingClient ? "Создаём гостя…" : "Создать гостя"}
                             </button>
                         </>
                     )}
@@ -1942,15 +2020,27 @@ ${reportText}
                 <CashierModal
                     title="Инвентаризация перед закрытием"
                     description="Сверьте расчётный и фактический остаток, затем закройте смену."
-                    onClose={() => setInventoryReportOpen(false)}
+                    onClose={() => {
+                        if (!closingShift) setInventoryReportOpen(false);
+                    }}
                     extraWide
                     actions={(
                         <>
-                            <button className={styles.secondaryButton} type="button" onClick={() => setInventoryReportOpen(false)}>
+                            <button
+                                className={styles.secondaryButton}
+                                type="button"
+                                onClick={() => setInventoryReportOpen(false)}
+                                disabled={closingShift}
+                            >
                                 Продолжить смену
                             </button>
-                            <button className={styles.closeShiftButton} type="button" onClick={finalizeCloseShift} disabled={isLoading}>
-                                {isLoading ? "Закрываем смену…" : "Закрыть смену"}
+                            <button
+                                className={styles.closeShiftButton}
+                                type="button"
+                                onClick={finalizeCloseShift}
+                                disabled={closingShift}
+                            >
+                                {closingShift ? "Закрываем смену…" : "Закрыть смену"}
                             </button>
                         </>
                     )}

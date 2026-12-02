@@ -9,11 +9,16 @@ import jooqdata.tables.UserAccount;
 import jooqdata.tables.records.UserAccountRecord;
 import org.jooq.DSLContext;
 import org.jooq.Record;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
@@ -25,10 +30,24 @@ UserAccountService {
 
     private final DSLContext dsl;
     private final BCryptPasswordEncoder passwordEncoder;
+    private final byte[] bootstrapSecret;
 
-    public UserAccountService(DSLContext dsl, BCryptPasswordEncoder passwordEncoder) {
+    public UserAccountService(
+            DSLContext dsl,
+            BCryptPasswordEncoder passwordEncoder,
+            @Value("${app.bootstrap.secret:}") String bootstrapSecret
+    ) {
         this.dsl = dsl;
         this.passwordEncoder = passwordEncoder;
+        this.bootstrapSecret = bootstrapSecret.getBytes(StandardCharsets.UTF_8);
+    }
+
+    public String findActiveRole(int accountId, String username) {
+        UserAccount ua = UserAccount.USER_ACCOUNT;
+        return dsl.select(ua.ROLE)
+                .from(ua)
+                .where(ua.ID.eq(accountId), ua.USERNAME.eq(username), ua.IS_ACTIVE.isTrue())
+                .fetchOne(ua.ROLE);
     }
 
     public List<UserAccountDTO> getAll() {
@@ -42,10 +61,18 @@ UserAccountService {
                 .fetch(this::mapDto);
     }
 
-    public UserAccountDTO bootstrapOwner(UserAccountCreateRequestDTO request) {
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public UserAccountDTO bootstrapOwner(UserAccountCreateRequestDTO request, String providedSecret) {
+        if (bootstrapSecret.length > 0 && (providedSecret == null || !MessageDigest.isEqual(
+                bootstrapSecret, providedSecret.getBytes(StandardCharsets.UTF_8)
+        ))) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Неверный секрет первичной настройки");
+        }
+
         UserAccount ua = UserAccount.USER_ACCOUNT;
-        Integer existing = dsl.selectCount().from(ua).fetchOne(0, Integer.class);
-        if (existing != null && existing > 0) {
+        // Блокировка действует и при пустой таблице и удерживается до завершения транзакции.
+        dsl.execute("lock table {0} in share row exclusive mode", ua);
+        if (dsl.fetchExists(dsl.selectOne().from(ua))) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Bootstrap уже недоступен: аккаунты уже существуют");
         }
 

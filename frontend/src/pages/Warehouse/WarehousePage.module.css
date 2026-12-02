@@ -6,40 +6,6 @@
     color: var(--color-text);
 }
 
-.hero {
-    position: relative;
-    isolation: isolate;
-    display: grid;
-    grid-template-columns: minmax(0, 1.1fr) minmax(300px, 0.9fr);
-    gap: clamp(28px, 5vw, 72px);
-    overflow: hidden;
-    padding: clamp(28px, 4vw, 48px);
-    border-radius: var(--radius-lg);
-    background:
-        linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px) 0 0 / 48px 100%,
-        linear-gradient(135deg, #102d24 0%, #174b38 58%, #24664c 100%);
-    color: #fff;
-    box-shadow: var(--shadow-md);
-}
-
-.hero::after {
-    position: absolute;
-    z-index: -1;
-    right: -180px;
-    bottom: -250px;
-    width: 520px;
-    height: 520px;
-    border: 76px solid rgba(209, 240, 225, 0.055);
-    border-radius: 50%;
-    content: "";
-}
-
-.heroCopy {
-    align-self: center;
-    min-width: 0;
-}
-
-.heroEyebrow,
 .kicker {
     margin: 0;
     color: #85deb7;
@@ -48,136 +14,6 @@
     font-weight: 800;
     letter-spacing: 0.16em;
     text-transform: uppercase;
-}
-
-.hero h1 {
-    max-width: 690px;
-    margin: 12px 0 0;
-    color: #fff;
-    font-family: var(--font-display);
-    font-size: clamp(38px, 5vw, 64px);
-    letter-spacing: -0.04em;
-    line-height: 0.98;
-    text-wrap: balance;
-}
-
-.heroCopy > p:not(.heroEyebrow) {
-    max-width: 660px;
-    margin: 20px 0 0;
-    color: rgba(240, 249, 244, 0.78);
-    font-size: clamp(15px, 1.4vw, 18px);
-    line-height: 1.62;
-    text-wrap: pretty;
-}
-
-.heroStats {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin: 24px 0 0;
-}
-
-.heroStats > div {
-    display: inline-flex;
-    align-items: baseline;
-    gap: 8px;
-    padding: 7px 10px;
-    border: 1px solid rgba(224, 243, 233, 0.18);
-    border-radius: 999px;
-    background: rgba(234, 248, 240, 0.08);
-}
-
-.heroStats dt {
-    color: rgba(238, 248, 242, 0.66);
-    font-size: 10px;
-}
-
-.heroStats dd {
-    margin: 0;
-    font-family: var(--font-data);
-    font-size: 13px;
-    font-variant-numeric: tabular-nums;
-    font-weight: 800;
-}
-
-.stockLanes {
-    align-self: center;
-    min-width: 0;
-    padding: 18px;
-    border: 1px solid rgba(228, 245, 236, 0.22);
-    border-radius: 20px;
-    background: rgba(240, 250, 245, 0.08);
-    backdrop-filter: blur(8px);
-}
-
-.lanesLabel {
-    display: block;
-    margin: 0 0 8px;
-    color: rgba(237, 248, 242, 0.58);
-    font-family: var(--font-data);
-    font-size: 9px;
-    font-weight: 700;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-}
-
-.stockLane {
-    display: grid;
-    grid-template-columns: 32px minmax(0, 1fr) 10px;
-    gap: 12px;
-    align-items: center;
-    padding: 13px 0;
-    border-bottom: 1px solid rgba(231, 246, 238, 0.15);
-}
-
-.stockLane:last-child {
-    border-bottom: 0;
-}
-
-.stockLane > span {
-    color: #83dcb5;
-    font-family: var(--font-data);
-    font-size: 11px;
-}
-
-.stockLane > div {
-    display: flex;
-    min-width: 0;
-    flex-direction: column;
-    gap: 2px;
-}
-
-.stockLane strong {
-    overflow: hidden;
-    color: #fff;
-    font-family: var(--font-display);
-    font-size: 14px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.stockLane small,
-.lanesEmpty {
-    color: rgba(238, 248, 242, 0.62);
-    font-size: 11px;
-}
-
-.stockLane i {
-    width: 8px;
-    height: 8px;
-    border: 1px solid rgba(231, 247, 239, 0.35);
-    border-radius: 50%;
-}
-
-.stockLane .mainDot {
-    border-color: #8ae0b9;
-    background: #8ae0b9;
-    box-shadow: 0 0 0 4px rgba(138, 224, 185, 0.12);
-}
-
-.lanesEmpty {
-    margin: 14px 0 2px;
-    line-height: 1.5;
 }
 
 .notice,
@@ -286,8 +122,7 @@
 }
 
 .field input,
-.field select,
-.stockControl input {
+.field select {
     width: 100%;
     min-width: 0;
     min-height: 46px;
@@ -299,8 +134,7 @@
 }
 
 .field input:focus-visible,
-.field select:focus-visible,
-.stockControl input:focus-visible {
+.field select:focus-visible {
     border-color: var(--color-accent);
     box-shadow: 0 0 0 4px rgba(47, 118, 89, 0.12);
 }
@@ -320,7 +154,6 @@
 .cardActions button,
 .stockToolbar button,
 .panelHeading button,
-.stockControl button,
 .catalogList button {
     min-height: 44px;
     border-radius: var(--radius-sm);
@@ -360,8 +193,7 @@
 }
 
 .primaryButton:disabled,
-.cardActions button:disabled,
-.stockControl button:disabled {
+.cardActions button:disabled {
     cursor: wait;
     opacity: 0.58;
 }
@@ -679,39 +511,6 @@
     color: var(--color-danger);
 }
 
-.stockControl {
-    display: grid;
-    grid-template-columns: minmax(95px, 1fr) minmax(95px, 1fr) auto auto;
-    gap: 7px;
-}
-
-.stockControl input {
-    min-height: 42px;
-    padding: 8px 10px;
-    font-size: 12px;
-}
-
-.stockControl button {
-    border: 1px solid #a9ccb9;
-    background: var(--color-accent-soft);
-    color: var(--color-accent-strong);
-    padding: 8px 11px;
-}
-
-.stockControl button:hover {
-    background: #d5ebdf;
-}
-
-.stockControl .writeoffButton {
-    border-color: #edc2bb;
-    background: var(--color-danger-soft);
-    color: var(--color-danger);
-}
-
-.stockControl .writeoffButton:hover {
-    background: #f7dcd7;
-}
-
 .loadingState,
 .emptyState,
 .cardEmpty {
@@ -728,23 +527,9 @@
     border-radius: 0;
 }
 
-.visuallyHidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    clip-path: inset(50%);
-    white-space: nowrap;
-}
-
 @media (max-width: 1180px) {
     .stockRow {
         grid-template-columns: minmax(190px, 1.2fr) 100px minmax(140px, 0.6fr);
-    }
-
-    .stockControl {
-        grid-column: 1 / -1;
     }
 
     .newProductGrid {
@@ -753,13 +538,8 @@
 }
 
 @media (max-width: 900px) {
-    .hero,
     .operationsGrid {
         grid-template-columns: 1fr;
-    }
-
-    .stockLanes {
-        align-self: stretch;
     }
 
     .transferDetails {
@@ -788,15 +568,6 @@
 }
 
 @media (max-width: 640px) {
-    .hero {
-        padding: 25px 20px;
-        border-radius: 20px;
-    }
-
-    .hero h1 {
-        font-size: clamp(34px, 12vw, 47px);
-    }
-
     .operationCard,
     .warehouseHeader,
     .stockToolbar,
@@ -846,25 +617,12 @@
         grid-column: 1 / -1;
     }
 
-    .stockControl {
-        grid-column: 1 / -1;
-        grid-template-columns: 1fr 1fr;
-    }
-
-    .stockControl button {
-        width: 100%;
-    }
-
     .catalogList {
         grid-template-columns: 1fr;
     }
 }
 
 @media (max-width: 380px) {
-    .stockControl {
-        grid-template-columns: 1fr;
-    }
-
     .notice,
     .errorBanner {
         align-items: stretch;
@@ -878,7 +636,6 @@
     .cardActions button,
     .stockToolbar button,
     .panelHeading button,
-    .stockControl button,
     .catalogList button {
         transition: none;
     }

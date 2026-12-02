@@ -4,45 +4,6 @@
     color: var(--color-text);
 }
 
-.hero {
-    position: relative;
-    display: grid;
-    grid-template-columns: minmax(0, 1.5fr) minmax(300px, 0.7fr);
-    gap: clamp(24px, 5vw, 72px);
-    overflow: hidden;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: var(--radius-lg);
-    background:
-        linear-gradient(112deg, rgba(255, 255, 255, 0.06), transparent 38%),
-        var(--color-ink);
-    padding: clamp(28px, 5vw, 64px);
-    color: #fff;
-    box-shadow: var(--shadow-md);
-}
-
-.hero::after {
-    position: absolute;
-    right: -12%;
-    bottom: -68%;
-    width: 420px;
-    height: 420px;
-    border: 1px solid rgba(145, 205, 177, 0.16);
-    border-radius: 50%;
-    box-shadow:
-        0 0 0 36px rgba(145, 205, 177, 0.035),
-        0 0 0 74px rgba(145, 205, 177, 0.025);
-    content: "";
-    pointer-events: none;
-}
-
-.heroCopy {
-    position: relative;
-    z-index: 1;
-    align-self: center;
-    min-width: 0;
-}
-
-.heroKicker,
 .sectionKicker {
     margin: 0;
     color: var(--color-accent);
@@ -50,118 +11,6 @@
     font-weight: 850;
     letter-spacing: 0.14em;
     text-transform: uppercase;
-}
-
-.heroKicker {
-    color: #9bd8b9;
-}
-
-.hero h1 {
-    max-width: 760px;
-    margin: 12px 0 14px;
-    font-family: var(--font-display);
-    font-size: clamp(34px, 5vw, 68px);
-    font-weight: 720;
-    letter-spacing: -0.035em;
-    line-height: 0.98;
-    text-wrap: balance;
-}
-
-.heroCopy > p:last-child {
-    max-width: 590px;
-    margin: 0;
-    color: rgba(255, 255, 255, 0.7);
-    font-size: clamp(14px, 1.6vw, 17px);
-    line-height: 1.65;
-    text-wrap: pretty;
-}
-
-.shiftPulse {
-    position: relative;
-    z-index: 1;
-    display: flex;
-    min-width: 0;
-    flex-direction: column;
-    align-self: stretch;
-    justify-content: space-between;
-    border: 1px solid rgba(255, 255, 255, 0.13);
-    border-radius: var(--radius-md);
-    background: rgba(255, 255, 255, 0.055);
-    padding: clamp(20px, 3vw, 28px);
-    backdrop-filter: blur(8px);
-}
-
-.pulseHeader {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    color: rgba(255, 255, 255, 0.68);
-    font-size: 11px;
-    font-weight: 800;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-}
-
-.liveDot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: #75d39d;
-    box-shadow: 0 0 0 5px rgba(117, 211, 157, 0.12);
-}
-
-.shiftPulse time {
-    margin-top: 28px;
-    font-family: var(--font-display);
-    font-size: clamp(22px, 2.8vw, 34px);
-    font-weight: 700;
-    line-height: 1.08;
-}
-
-.shiftPulse > p {
-    display: -webkit-box;
-    overflow: hidden;
-    margin: 12px 0 22px;
-    color: rgba(255, 255, 255, 0.68);
-    font-size: 13px;
-    line-height: 1.5;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-}
-
-.pulseTrack {
-    display: grid;
-    grid-template-columns: 1.1fr 0.8fr 1.4fr 0.65fr 1fr;
-    gap: 5px;
-    align-items: end;
-    height: 32px;
-}
-
-.pulseTrack span {
-    min-height: 7px;
-    border-radius: 3px 3px 1px 1px;
-    background: rgba(117, 211, 157, 0.28);
-}
-
-.pulseTrack span:nth-child(1) {
-    height: 34%;
-}
-
-.pulseTrack span:nth-child(2) {
-    height: 58%;
-}
-
-.pulseTrack span:nth-child(3) {
-    height: 90%;
-    background: #75d39d;
-}
-
-.pulseTrack span:nth-child(4) {
-    height: 48%;
-}
-
-.pulseTrack span:nth-child(5) {
-    height: 70%;
 }
 
 .quickActions,
@@ -581,31 +430,12 @@
 }
 
 @media (max-width: 1040px) {
-    .hero {
-        grid-template-columns: minmax(0, 1.2fr) minmax(260px, 0.8fr);
-    }
-
     .metricsGrid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
 
 @media (max-width: 760px) {
-    .hero {
-        grid-template-columns: 1fr;
-        gap: 26px;
-        padding: 28px 24px;
-    }
-
-    .hero::after {
-        right: -56%;
-        bottom: -38%;
-    }
-
-    .shiftPulse {
-        min-height: 190px;
-    }
-
     .detailsGrid {
         grid-template-columns: 1fr;
     }
@@ -618,20 +448,6 @@
 @media (max-width: 560px) {
     .page {
         width: 100%;
-    }
-
-    .hero {
-        border-radius: 20px;
-        padding: 25px 20px 20px;
-    }
-
-    .hero h1 {
-        font-size: clamp(32px, 11vw, 46px);
-    }
-
-    .shiftPulse {
-        min-height: 170px;
-        padding: 18px;
     }
 
     .actionGrid,
@@ -672,10 +488,6 @@
 }
 
 @media (max-width: 390px) {
-    .hero {
-        padding-inline: 17px;
-    }
-
     .metricValue {
         font-size: 22px;
     }

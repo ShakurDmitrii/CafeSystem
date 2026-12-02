@@ -17,6 +17,8 @@ import org.jooq.Field;
 import org.jooq.Record;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,6 +28,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import static jooqdata.tables.Order.ORDER;
@@ -34,6 +37,8 @@ import static jooqdata.tables.Dish.DISH;
 
 @Service
 public class OrderService {
+    private static final Logger log = LoggerFactory.getLogger(OrderService.class);
+
     private static final Field<String> DELIVERY_PHONE_FIELD = DSL.field(DSL.name("delivery_phone"), String.class);
     private static final Field<String> DELIVERY_ADDRESS_FIELD = DSL.field(DSL.name("delivery_address"), String.class);
     private static final Field<String> PAYMENT_TYPE_FIELD = DSL.field(DSL.name("payment_type"), String.class);
@@ -116,14 +121,20 @@ public class OrderService {
             if (requestedDiscount != null && requestedDiscount.signum() < 0) {
                 throw new InvalidOrderRequestException("Скидка не может быть отрицательной");
             }
-            double requestedDiscountValue = requestedDiscount != null ? requestedDiscount.doubleValue() : 0.0;
-            // amount от клиента — итог к оплате (уже со скидкой), доставку восстанавливаем с учётом скидки
-            double requestedTotal = orderDTO.getAmount() != null
-                    ? normalizeNonNegative(orderDTO.getAmount(), "Сумма заказа")
-                    : Math.max(0.0, itemsTotal - requestedDiscountValue);
-            double deliveryCost = delivery
-                    ? Math.max(0.0, requestedTotal + requestedDiscountValue - itemsTotal - consumables.surchargeTotal().doubleValue())
-                    : 0.0;
+            double deliveryCost = 0.0;
+            if (delivery && orderDTO.getDeliveryCost() != null) {
+                deliveryCost = normalizeNonNegative(orderDTO.getDeliveryCost(), "Стоимость доставки");
+            } else {
+                // Старые клиенты передают только итог к оплате с учётом скидки.
+                double requestedDiscountValue = requestedDiscount != null ? requestedDiscount.doubleValue() : 0.0;
+                double requestedTotal = orderDTO.getAmount() != null
+                        ? normalizeNonNegative(orderDTO.getAmount(), "Сумма заказа")
+                        : Math.max(0.0, itemsTotal - requestedDiscountValue);
+                if (delivery) {
+                    deliveryCost = Math.max(0.0,
+                            requestedTotal + requestedDiscountValue - itemsTotal - consumables.surchargeTotal().doubleValue());
+                }
+            }
             BigDecimal grossTotal = BigDecimal.valueOf(itemsTotal)
                     .add(consumables.surchargeTotal())
                     .add(BigDecimal.valueOf(deliveryCost))
@@ -157,7 +168,7 @@ public class OrderService {
                 clientId = null;
             }
             if (debt) {
-                validateDebtOrder(clientId, orderDTO.getDebt_payment_date(), paid);
+                validateDebtOrder(clientId, orderDTO.getDebt_payment_date(), paid, serverTotal);
             }
             BigDecimal debtAmount = debt ? BigDecimal.valueOf(serverTotal).setScale(2, RoundingMode.HALF_UP) : null;
             var result = dsl.insertInto(ORDER)
@@ -616,6 +627,7 @@ public List<OrderDTO> getOrders() {
         boolean paid = Boolean.TRUE.equals(order.get(IS_PAID_FIELD));
         Map<String, Object> refundPayload = null;
         if (paid) {
+            ensureOrderShiftOpen(order.getShiftid());
             ensureExpectedVersion(orderId, expectedVersion);
             if (normalizedReason == null) {
                 throw new InvalidOrderRequestException("Для возврата оплаченного заказа требуется причина");
@@ -647,7 +659,7 @@ public List<OrderDTO> getOrders() {
                 .where(ORDER.ORDERID.eq(orderId))
                 .execute();
         if (updated != 1) {
-            throw new RuntimeException("Заказ с id " + orderId + " не найден");
+            throw new OrderNotFoundException(orderId);
         }
         return getOrderById(orderId);
     }
@@ -672,7 +684,7 @@ public List<OrderDTO> getOrders() {
         if (wasPaid) {
             // По оплаченному заказу уже поставлен чек в налоговую и списаны продукты.
             // Снять оплату или сменить её способ можно только через отмену с возвратом.
-            String currentPaymentType = normalizePaymentType(record.get(PAYMENT_TYPE_FIELD));
+            String currentPaymentType = normalizeStoredPaymentType(record.get(PAYMENT_TYPE_FIELD));
             if (nextPaid && normalizedPaymentType.equals(currentPaymentType)) {
                 return getOrderById(orderId);
             }
@@ -738,9 +750,8 @@ public List<OrderDTO> getOrders() {
     }
 
     /**
-     * Дозаказ позиций в ещё не оплаченный заказ. Сумма заказа увеличивается на стоимость
-     * добавленных строк, поэтому доставка и доплаты за расходники сохраняются. Оплаченный,
-     * выданный или долговой заказ так менять нельзя: по нему уже есть чек или списание.
+     * Дозаказ позиций в ещё не оплаченный заказ. Расходники пересчитываются
+     * по всем позициям с сохранением ручных настроек кассира.
      */
     @Transactional
     public OrderDTO addDishesToOrder(int orderId, List<OrderDishDTO> requestedItems) {
@@ -768,8 +779,24 @@ public List<OrderDTO> getOrders() {
         BigDecimal addedTotal = items.stream()
                 .map(ValidatedOrderItem::lineTotal)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
+        List<OrderConsumableDTO> currentConsumables = consumableService.getForOrder(orderId);
+        BigDecimal oldSurcharge = currentConsumables.stream()
+                .map(OrderConsumableDTO::getSurchargeAmount)
+                .filter(java.util.Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        ConsumableService.PreparedConsumables consumables = consumableService.prepare(
+                currentPersonCount(orderId),
+                buildOrderDishDtos(orderId),
+                currentConsumables.stream()
+                        .filter(row -> Boolean.TRUE.equals(row.getManualOverride()))
+                        .toList(),
+                "order-api"
+        );
+        consumableService.replaceForOrder(orderId, consumables);
         double newAmount = BigDecimal.valueOf(safeDouble(order.getAmount(), 0.0))
                 .add(addedTotal)
+                .subtract(oldSurcharge)
+                .add(consumables.surchargeTotal())
                 .setScale(2, RoundingMode.HALF_UP)
                 .doubleValue();
         dsl.update(ORDER)
@@ -861,28 +888,43 @@ public List<OrderDTO> getOrders() {
             Integer productId = e.getKey();
             double required = e.getValue() != null ? e.getValue() : 0.0;
             if (required <= 0) continue;
-            inventoryValuationService.issueAvailableAndRecord(
+            BigDecimal requested = BigDecimal.valueOf(required);
+            var issued = inventoryValuationService.issueAvailableAndRecord(
                     warehouseId,
                     productId,
-                    BigDecimal.valueOf(required),
+                    requested,
                     "order",
                     orderId,
                     "order-service"
             );
+            logWarehouseShortage(orderId, warehouseId, "продукт", productId, requested, issued.quantity());
         }
 
         for (Map.Entry<Integer, Double> e : (requiredByPreparation != null ? requiredByPreparation.entrySet() : java.util.Collections.<Map.Entry<Integer, Double>>emptySet())) {
             Integer preparationId = e.getKey();
             double required = e.getValue() != null ? e.getValue() : 0.0;
             if (required <= 0) continue;
-            inventoryValuationService.issuePreparationAvailable(
+            BigDecimal requested = BigDecimal.valueOf(required);
+            var issued = inventoryValuationService.issuePreparationAvailable(
                     warehouseId,
                     preparationId,
-                    BigDecimal.valueOf(required),
+                    requested,
                     "order",
                     orderId,
                     "order-service"
             );
+            logWarehouseShortage(orderId, warehouseId, "заготовка", preparationId, requested, issued.quantity());
+        }
+    }
+
+    private void logWarehouseShortage(
+            int orderId, int warehouseId, String itemType, int itemId, BigDecimal requested, BigDecimal issued
+    ) {
+        BigDecimal shortage = requested.subtract(issued)
+                .setScale(InventoryValuationCalculator.SCALE, RoundingMode.HALF_UP);
+        if (shortage.signum() > 0) {
+            log.warn("Неполное списание заказа {} со склада {}: {} {}, не хватило {}, требовалось {}, списано {}",
+                    orderId, warehouseId, itemType, itemId, shortage, requested, issued);
         }
     }
 
@@ -1022,13 +1064,13 @@ public List<OrderDTO> getOrders() {
                 .fetchOne();
 
         if (order == null) {
-            throw new RuntimeException("Заказ с id " + orderId + " не найден");
+            throw new OrderNotFoundException(orderId);
         }
         ensureOrderActive(orderId);
 
         List<OrderLineItem> rows = loadOrderLineItems(orderId);
         if (rows.isEmpty()) {
-            throw new RuntimeException("В заказе нет позиций для печати");
+            throw new InvalidOrderRequestException("В заказе нет позиций для печати");
         }
 
         List<Map<String, Object>> items = new java.util.ArrayList<>(rows.stream().map(r -> {
@@ -1111,7 +1153,7 @@ public List<OrderDTO> getOrders() {
         payload.put("deliveryCost", deliveryCost);
         String resolvedPayment = paymentType != null && !paymentType.trim().isEmpty()
                 ? normalizePaymentType(paymentType)
-                : normalizePaymentType(dbPaymentType);
+                : normalizeStoredPaymentType(dbPaymentType);
         if (Boolean.FALSE.equals(dbIsPaid) && (paymentType == null || paymentType.trim().isEmpty())) {
             resolvedPayment = "unpaid";
         }
@@ -1134,9 +1176,20 @@ public List<OrderDTO> getOrders() {
     }
 
     private String normalizePaymentType(String value) {
-        String raw = value == null ? "" : value.trim().toLowerCase();
+        if (value == null || value.isBlank()) {
+            return "cash";
+        }
+        String raw = value.trim().toLowerCase(Locale.ROOT);
         return switch (raw) {
             case "cash", "transfer", "unpaid" -> raw;
+            default -> throw new InvalidOrderRequestException("Неизвестный способ оплаты: " + value);
+        };
+    }
+
+    private String normalizeStoredPaymentType(String value) {
+        String raw = value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
+        return switch (raw) {
+            case "cash", "transfer", "unpaid", "card" -> raw;
             default -> "cash";
         };
     }
@@ -1249,18 +1302,21 @@ public List<OrderDTO> getOrders() {
             throw new OrderStateConflictException("Выданный заказ нельзя редактировать или отменять");
         }
 
+        ensureOrderShiftOpen(order.getShiftid());
+        ensureExpectedVersion(orderId, expectedVersion);
+    }
+
+    private void ensureOrderShiftOpen(int shiftId) {
         var shift = dsl.select(Shift.SHIFT.ENDTIME)
                 .from(Shift.SHIFT)
-                .where(Shift.SHIFT.ID.eq(order.getShiftid()))
+                .where(Shift.SHIFT.ID.eq(shiftId))
                 .fetchOne();
         if (shift == null) {
             throw new OrderStateConflictException("Смена заказа не найдена");
         }
         if (shift.get(Shift.SHIFT.ENDTIME) != null) {
-            throw new OrderStateConflictException("Заказ закрытой смены нельзя редактировать или отменять");
+            throw new OrderStateConflictException("Заказ закрытой смены нельзя редактировать, отменять или возвращать");
         }
-
-        ensureExpectedVersion(orderId, expectedVersion);
     }
 
     private void ensureExpectedVersion(int orderId, Integer expectedVersion) {
@@ -1282,7 +1338,10 @@ public List<OrderDTO> getOrders() {
         }
     }
 
-    private void validateDebtOrder(Integer clientId, LocalDate dueDate, boolean paid) {
+    private void validateDebtOrder(Integer clientId, LocalDate dueDate, boolean paid, double total) {
+        if (total <= 0) {
+            throw new InvalidOrderRequestException("Сумма заказа в долг должна быть больше нуля");
+        }
         if (clientId == null) {
             throw new IllegalArgumentException("Для долга обязателен клиент");
         }

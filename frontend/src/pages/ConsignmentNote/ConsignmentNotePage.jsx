@@ -399,8 +399,8 @@ export default function ConsignmentNotePage() {
         }
     };
 
-    const closeProducts = () => {
-        if (modalLoading || addingProduct || posting || deletingLineId != null) return;
+    const closeProducts = (force = false) => {
+        if (!force && (modalLoading || addingProduct || posting || deletingLineId != null)) return;
         setSelectedNoteId(null);
         setLines([]);
         setAvailableProducts([]);
@@ -439,7 +439,7 @@ export default function ConsignmentNotePage() {
 
     const addProduct = async (event) => {
         event.preventDefault();
-        if (!selectedNoteId || selectedMovement?.posted) return;
+        if (!selectedNoteId || selectedMovement?.posted || addingProduct || posting || deletingLineId != null) return;
 
         const productId = Number(productForm.productId);
         const quantity = parseDecimal(productForm.quantity);
@@ -502,7 +502,7 @@ export default function ConsignmentNotePage() {
     };
 
     const deleteProduct = async (consProductId) => {
-        if (!consProductId || selectedMovement?.posted) return;
+        if (!consProductId || selectedMovement?.posted || addingProduct || posting || deletingLineId != null) return;
         setDeletingLineId(consProductId);
         setModalError("");
 
@@ -560,7 +560,7 @@ export default function ConsignmentNotePage() {
     };
 
     const postDocument = async () => {
-        if (!selectedNoteId || selectedMovement?.posted) return;
+        if (!selectedNoteId || selectedMovement?.posted || addingProduct || posting || deletingLineId != null) return;
         const warehouseId = Number(selectedWarehouseId);
         if (!warehouseId) {
             setModalError("Выберите склад, на который поступит товар.");
@@ -587,7 +587,7 @@ export default function ConsignmentNotePage() {
 
             const postedId = selectedNoteId;
             setPosting(false);
-            closeProducts();
+            closeProducts(true);
             await loadPage();
             setStatusMessage(`Накладная № ${postedId} проведена на склад.`);
         } catch (error) {

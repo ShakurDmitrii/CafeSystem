@@ -107,3 +107,11 @@ export const describeUnpaidOrdersBlock = (orders) => {
     const numbers = unpaid.map((order) => `№ ${order.orderId}`).join(", ");
     return `Нельзя закрыть смену: не оплачены заказы ${numbers}. Примите по ним оплату или отмените их.`;
 };
+
+// Скидка в процентах от суммы заказа, округлённая до целых рублей (как удобно кассиру).
+export const percentOfAmount = (amount, percent) => {
+    const base = Number(amount) || 0;
+    const rate = Number(percent) || 0;
+    if (base <= 0 || rate <= 0) return 0;
+    return Math.round((base * rate) / 100);
+};

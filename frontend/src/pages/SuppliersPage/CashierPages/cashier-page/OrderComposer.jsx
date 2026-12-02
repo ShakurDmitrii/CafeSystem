@@ -103,6 +103,7 @@ export default function OrderComposer({
     readyTime,
     editingOrderId = null,
     editBusy = false,
+    creatingOrder = false,
     personCount,
     consumables,
     consumablesLoading,
@@ -111,7 +112,9 @@ export default function OrderComposer({
     total,
     discountAmount,
     appliedDiscount,
+    discountPercent = null,
     onDiscountChange,
+    onDiscountPercentToggle,
     isLoading,
     requiresContactDetails,
     effectivePhone,
@@ -464,19 +467,32 @@ export default function OrderComposer({
 
             <div className={styles.deliveryFields}>
                 <label htmlFor="order-discount">
-                    Скидка
-                    <span className={styles.inputWithUnit}>
-                        <input
-                            id="order-discount"
-                            name="discountAmount"
-                            type="number"
-                            min="0"
-                            step="10"
-                            inputMode="decimal"
-                            value={discountAmount}
-                            onChange={(event) => onDiscountChange(event.target.value)}
-                        />
-                        <span>₽</span>
+                    {discountPercent ? `Скидка ${discountPercent}% (без доставки)` : "Скидка"}
+                    <span className={styles.discountRow}>
+                        <span className={styles.inputWithUnit}>
+                            <input
+                                id="order-discount"
+                                name="discountAmount"
+                                type="number"
+                                min="0"
+                                step="10"
+                                inputMode="decimal"
+                                value={discountAmount}
+                                onChange={(event) => onDiscountChange(event.target.value)}
+                            />
+                            <span>₽</span>
+                        </span>
+                        {onDiscountPercentToggle ? (
+                            <button
+                                type="button"
+                                className={`${styles.discountPresetButton} ${discountPercent === 5 ? styles.discountPresetActive : ""}`}
+                                aria-pressed={discountPercent === 5}
+                                title={discountPercent === 5 ? "Убрать скидку 5%" : "Скидка 5% от суммы заказа без доставки"}
+                                onClick={() => onDiscountPercentToggle(5)}
+                            >
+                                5%
+                            </button>
+                        ) : null}
                     </span>
                 </label>
             </div>
@@ -518,6 +534,7 @@ export default function OrderComposer({
                     items.length === 0 ||
                     isLoading ||
                     editBusy ||
+                    creatingOrder ||
                     consumablesLoading ||
                     paymentMissing ||
                     (requiresContactDetails && (!effectivePhone || !effectiveAddress))
@@ -525,7 +542,7 @@ export default function OrderComposer({
             >
                 {isEditing
                     ? (editBusy ? "Сохраняем…" : `Сохранить изменения #${editingOrderId}`)
-                    : "Отправить заказ на кухню"}
+                    : (creatingOrder ? "Отправляем…" : "Отправить заказ на кухню")}
             </button>
             {items.length > 0 && paymentMissing && !isEditing && (
                 <p className={styles.composerHint}>Выберите способ оплаты, чтобы отправить заказ.</p>

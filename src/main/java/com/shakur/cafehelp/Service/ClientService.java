@@ -56,18 +56,15 @@ public class ClientService {
 
     private final DSLContext dsl;
     private final BusinessTimeProvider businessTime;
-    private final OrderService orderService;
     private final TaxOutboxWriterService taxOutboxWriterService;
 
     public ClientService(
             DSLContext dsl,
             BusinessTimeProvider businessTime,
-            OrderService orderService,
             TaxOutboxWriterService taxOutboxWriterService
     ) {
         this.dsl = dsl;
         this.businessTime = businessTime;
-        this.orderService = orderService;
         this.taxOutboxWriterService = taxOutboxWriterService;
     }
 
@@ -328,16 +325,16 @@ public class ClientService {
             throw new IllegalArgumentException("Данные платежа обязательны");
         }
         String key = normalizeIdempotencyKey(request.getIdempotencyKey());
+        BigDecimal amount = money(request.getAmount());
+        String paymentType = normalizePaymentType(request.getPaymentType());
         Record previous = findPaymentByKey(key);
         if (previous != null) {
-            if (!Integer.valueOf(orderId).equals(previous.get(DEBT_PAYMENT_ORDER_ID))) {
-                throw new IllegalArgumentException("Ключ идемпотентности уже использован для другого заказа");
-            }
-            return mapPayment(previous);
+            return replayPayment(previous, orderId, amount, paymentType);
         }
 
         Record debt = dsl.select(
                         ORDER.ORDERID,
+                        ORDER.SHIFTID,
                         ORDER.CLIENTID,
                         ORDER.AMOUNT,
                         ORDER.DUTY,
@@ -350,10 +347,7 @@ public class ClientService {
                 .fetchOne();
         Record concurrentPrevious = findPaymentByKey(key);
         if (concurrentPrevious != null) {
-            if (!Integer.valueOf(orderId).equals(concurrentPrevious.get(DEBT_PAYMENT_ORDER_ID))) {
-                throw new IllegalArgumentException("Ключ идемпотентности уже использован для другого заказа");
-            }
-            return mapPayment(concurrentPrevious);
+            return replayPayment(concurrentPrevious, orderId, amount, paymentType);
         }
         if (debt == null || debt.get(ORDER_CANCELLED_AT) != null) {
             throw new IllegalArgumentException("Заказ не найден");
@@ -369,14 +363,12 @@ public class ClientService {
         if (remaining == null) {
             remaining = money(debt.get(ORDER.AMOUNT));
         }
-        BigDecimal amount = money(request.getAmount());
         if (amount.signum() <= 0) {
             throw new IllegalArgumentException("Сумма платежа должна быть больше нуля");
         }
         if (amount.compareTo(remaining) > 0) {
             throw new IllegalArgumentException("Сумма платежа превышает остаток долга");
         }
-        String paymentType = normalizePaymentType(request.getPaymentType());
         BigDecimal nextRemaining = remaining.subtract(amount).setScale(2, RoundingMode.HALF_UP);
         boolean fullyPaid = nextRemaining.signum() == 0;
         LocalDateTime createdAt = businessTime.now();
@@ -392,8 +384,13 @@ public class ClientService {
                         DEBT_PAYMENT_CREATED_AT
                 )
                 .values(orderId, clientId, amount, nextRemaining, paymentType, key, createdAt)
+                .onConflict(DEBT_PAYMENT_KEY)
+                .doNothing()
                 .returningResult(DEBT_PAYMENT_ID)
                 .fetchOne(DEBT_PAYMENT_ID);
+        if (paymentId == null) {
+            return replayPayment(findPaymentByKey(key), orderId, amount, paymentType);
+        }
 
         dsl.update(ORDER)
                 .set(DEBT_REMAINING_AMOUNT, nextRemaining)
@@ -404,18 +401,7 @@ public class ClientService {
                 .where(ORDER.ORDERID.eq(orderId))
                 .execute();
 
-        if (fullyPaid) {
-            taxOutboxWriterService.enqueuePaidOrder(
-                    orderId,
-                    orderService.getOrderKitchenPrintPayload(orderId, null, null, null, null),
-                    "order_paid",
-                    "debt-payment",
-                    false,
-                    null
-            );
-        }
-
-        return new DebtPaymentDTO(
+        DebtPaymentDTO payment = new DebtPaymentDTO(
                 paymentId,
                 orderId,
                 clientId,
@@ -426,6 +412,19 @@ public class ClientService {
                 createdAt,
                 fullyPaid
         );
+        taxOutboxWriterService.enqueueDebtPayment(payment, debt.get(ORDER.SHIFTID));
+        return payment;
+    }
+
+    private DebtPaymentDTO replayPayment(Record previous, int orderId, BigDecimal amount, String paymentType) {
+        if (previous == null || !Integer.valueOf(orderId).equals(previous.get(DEBT_PAYMENT_ORDER_ID))) {
+            throw new IllegalStateException("Ключ идемпотентности уже использован для другого заказа");
+        }
+        if (amount.compareTo(previous.get(DEBT_PAYMENT_AMOUNT)) != 0
+                || !paymentType.equals(previous.get(DEBT_PAYMENT_TYPE))) {
+            throw new IllegalStateException("Ключ идемпотентности уже использован с другой суммой или способом оплаты");
+        }
+        return mapPayment(previous);
     }
 
     private BigDecimal currentRemainingAmount(int orderId) {

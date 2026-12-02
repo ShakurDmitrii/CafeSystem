@@ -11,6 +11,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.http.HttpStatus;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.List;
 import java.util.Locale;
 
@@ -53,7 +55,7 @@ public class DishService {
     // Создание блюда
     @Transactional
     public DishDTO createDish(DishDTO dto) {
-        validateDish(dto);
+        dto.setPrice(validateDishAndGetPrice(dto));
         dto.setDishName(dto.getDishName().trim());
         dto.setFirstCost(0.0);
         Integer categoryId = resolveCategoryId(dto);
@@ -231,7 +233,7 @@ public class DishService {
                 dsl.selectOne().from(DISH).where(DISH.DISHID.eq(id))
         )) return null;
 
-        validateDish(dto);
+        dto.setPrice(validateDishAndGetPrice(dto));
         dto.setDishName(dto.getDishName().trim());
         dto.setFirstCost(storedFirstCost != null ? storedFirstCost : 0.0);
         Integer categoryId = resolveCategoryId(dto);
@@ -410,7 +412,7 @@ public class DishService {
         return null;
     }
 
-    private void validateDish(DishDTO dto) {
+    private double validateDishAndGetPrice(DishDTO dto) {
         if (dto == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Данные блюда обязательны");
         }
@@ -418,13 +420,17 @@ public class DishService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Название блюда обязательно");
         }
         Double price = dto.getPrice();
-        if (price == null || !Double.isFinite(price) || price <= 0) {
+        BigDecimal roundedPrice = price != null && Double.isFinite(price)
+                ? BigDecimal.valueOf(price).setScale(2, RoundingMode.HALF_UP)
+                : BigDecimal.ZERO;
+        if (roundedPrice.signum() <= 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Цена блюда должна быть больше 0");
         }
         Double weight = dto.getWeight();
         if (weight == null || !Double.isFinite(weight) || weight <= 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Вес блюда должен быть больше 0");
         }
+        return roundedPrice.doubleValue();
     }
 
     private DishDTO toDishDto(Record record) {

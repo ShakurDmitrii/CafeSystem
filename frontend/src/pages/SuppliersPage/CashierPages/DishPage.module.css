@@ -12,39 +12,6 @@
   min-width: 0;
 }
 
-.hero {
-  position: relative;
-  isolation: isolate;
-  display: grid;
-  grid-template-columns: minmax(0, 1.45fr) minmax(300px, 0.75fr);
-  gap: clamp(24px, 4vw, 56px);
-  overflow: hidden;
-  border-radius: var(--radius-lg);
-  background:
-    radial-gradient(circle at 16% 4%, rgba(107, 184, 149, 0.22), transparent 34%),
-    linear-gradient(125deg, #142c23 0%, #1c4937 58%, #26684e 100%);
-  padding: clamp(26px, 4vw, 48px);
-  color: #f7fbf8;
-  box-shadow: var(--shadow-md);
-}
-
-.hero::after {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background-image:
-    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
-  background-size: 32px 32px;
-  content: "";
-  mask-image: linear-gradient(90deg, #000, transparent 72%);
-}
-
-.heroCopy {
-  align-self: center;
-  max-width: 780px;
-}
-
 .eyebrow,
 .sectionKicker {
   margin: 0 0 9px;
@@ -57,89 +24,6 @@
 
 .eyebrow {
   color: #acd5c1;
-}
-
-.title {
-  max-width: 720px;
-  margin: 0;
-  color: #fff;
-  font-family: var(--font-display);
-  font-size: clamp(34px, 5vw, 58px);
-  font-weight: 700;
-  letter-spacing: -0.025em;
-  line-height: 0.98;
-  text-wrap: balance;
-}
-
-.subtitle {
-  max-width: 690px;
-  margin: 18px 0 0;
-  color: rgba(241, 250, 245, 0.78);
-  font-size: clamp(15px, 1.6vw, 17px);
-  line-height: 1.65;
-  text-wrap: pretty;
-}
-
-.menuBrief {
-  position: relative;
-  display: grid;
-  align-content: center;
-  min-width: 0;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 4px 18px 18px 4px;
-  background: rgba(255, 255, 255, 0.1);
-  padding: 22px 22px 22px 32px;
-  backdrop-filter: blur(8px);
-}
-
-.menuBrief::before {
-  position: absolute;
-  inset: 14px auto 14px 0;
-  border-left: 2px dashed rgba(255, 255, 255, 0.34);
-  content: "";
-}
-
-.briefMarker {
-  margin-bottom: 18px;
-  color: #acd5c1;
-  font-family: var(--font-data);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.18em;
-}
-
-.briefStats {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  margin: 0;
-}
-
-.briefStats div {
-  min-width: 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.2);
-  padding-bottom: 12px;
-}
-
-.briefStats dt {
-  color: rgba(241, 250, 245, 0.68);
-  font-size: 12px;
-}
-
-.briefStats dd {
-  margin: 5px 0 0;
-  color: #fff;
-  font-family: var(--font-data);
-  font-size: 27px;
-  font-variant-numeric: tabular-nums;
-  font-weight: 700;
-}
-
-.menuBrief p {
-  margin: 15px 0 0;
-  color: rgba(241, 250, 245, 0.78);
-  font-size: 13px;
-  line-height: 1.55;
 }
 
 .switchCard {
@@ -513,8 +397,7 @@
 .secondaryButton,
 .closeButton,
 .techButton,
-.dangerButton,
-.inlineLink {
+.dangerButton {
   display: inline-flex;
   min-height: 44px;
   align-items: center;
@@ -653,17 +536,6 @@
 
 .errorState .secondaryButton {
   margin-top: 8px;
-}
-
-.inlineLink {
-  min-height: 40px;
-  margin-top: 6px;
-  padding: 8px 12px;
-  color: var(--color-accent-strong);
-}
-
-.inlineLink:hover {
-  background: var(--color-accent-soft);
 }
 
 .cardsGrid {
@@ -974,25 +846,6 @@
 }
 
 @media (max-width: 900px) {
-  .hero {
-    grid-template-columns: 1fr;
-  }
-
-  .menuBrief {
-    grid-template-columns: auto minmax(0, 1fr);
-    column-gap: 20px;
-  }
-
-  .briefMarker {
-    grid-row: span 2;
-    margin: 0;
-    writing-mode: vertical-rl;
-  }
-
-  .menuBrief p {
-    grid-column: 2;
-  }
-
   .formGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1008,34 +861,9 @@
     gap: 16px;
   }
 
-  .hero,
   .createCard,
   .listSection {
     border-radius: 20px;
-  }
-
-  .hero {
-    padding: 24px 20px;
-  }
-
-  .title {
-    font-size: clamp(32px, 11vw, 44px);
-  }
-
-  .menuBrief {
-    grid-template-columns: 1fr;
-    border-radius: 4px 15px 15px 4px;
-    padding: 18px 18px 18px 26px;
-  }
-
-  .briefMarker {
-    grid-row: auto;
-    margin-bottom: 13px;
-    writing-mode: initial;
-  }
-
-  .menuBrief p {
-    grid-column: auto;
   }
 
   .switchCard {
@@ -1144,14 +972,9 @@
 }
 
 @media (max-width: 380px) {
-  .hero,
   .createCard,
   .listSection {
     padding: 18px 15px;
-  }
-
-  .briefStats {
-    grid-template-columns: 1fr;
   }
 
   .cardActions {
@@ -1178,7 +1001,6 @@
   .closeButton,
   .techButton,
   .dangerButton,
-  .inlineLink,
   .card {
     transition: none;
   }
