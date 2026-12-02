@@ -92,6 +92,8 @@ const expandOrderItemsForApi = (items = []) => {
 
 export default function CashierPage() {
     const loadOrdersRef = useRef(null);
+    const loadOrdersControllerRef = useRef(null);
+    const loadOrdersSeqRef = useRef(0);
     const [orders, setOrders] = useState([]);
     const [currentOrderItems, setCurrentOrderItems] = useState([]);
     const [personCount, setPersonCount] = useState(1);
@@ -439,14 +441,22 @@ export default function CashierPage() {
     const loadOrdersForShift = async (shiftId) => {
         if (!shiftId) return;
 
+        loadOrdersControllerRef.current?.abort();
+        const controller = new AbortController();
+        loadOrdersControllerRef.current = controller;
+        const requestId = ++loadOrdersSeqRef.current;
+
         try {
-            const response = await fetch(API_ORDERS);
+            const response = await fetch(API_ORDERS, { signal: controller.signal });
+            if (!response.ok) {
+                throw new Error(`Не удалось загрузить заказы: ${describeHttpStatus(response.status)}`);
+            }
             const allOrders = await response.json();
+            if (controller.signal.aborted || requestId !== loadOrdersSeqRef.current) return;
 
             if (Array.isArray(allOrders)) {
                 // Фильтруем заказы по shiftId
                 const filtered = allOrders.filter(o => o.shiftId === shiftId);
-                console.log("Загружено заказов для смены", shiftId, ":", filtered.length);
 
                 // Сортируем заказы: сначала неготовые, потом готовые, затем выданные
                 const sortedOrders = filtered.sort((a, b) => {
@@ -480,6 +490,7 @@ export default function CashierPage() {
                 localStorage.setItem(`orders_shift_${shiftId}`, JSON.stringify(sortedOrders));
             }
         } catch (e) {
+            if (e?.name === "AbortError" || requestId !== loadOrdersSeqRef.current) return;
             console.error("Ошибка загрузки заказов", e);
 
             // Пробуем восстановить из localStorage
@@ -518,6 +529,7 @@ export default function CashierPage() {
             return () => {
                 clearInterval(interval);
                 window.removeEventListener('focus', handleFocus);
+                loadOrdersControllerRef.current?.abort();
             };
         }
     }, [shiftOpen, currentShift]);
@@ -578,9 +590,6 @@ export default function CashierPage() {
 
         // Загружаем заказы для смены
         loadOrdersForShift(shift.shiftId)
-            .then(() => {
-                console.log("Смена успешно открыта");
-            })
             .catch(e => {
                 console.error("Ошибка открытия смены:", e);
                 alert(`Смена открыта, но заказы не загрузились: ${e.message || "неизвестная ошибка"}`);
@@ -853,8 +862,6 @@ export default function CashierPage() {
                 consumables: orderConsumables
             };
 
-            console.log("Отправляем заказ на сервер:", orderPayload);
-
             const orderResponse = await fetch(API_ORDERS, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -865,7 +872,6 @@ export default function CashierPage() {
             if (!orderResponse.ok) {
                 throw new Error(order?.message || order?.error || `Ошибка создания заказа: ${describeHttpStatus(orderResponse.status)}`);
             }
-            console.log("Создан заказ с orderId:", order.orderId);
             order.paymentType = paymentType;
             order.paid = paymentType !== "unpaid";
             order.cashReceived = order.cashReceived ?? cashReceived;
