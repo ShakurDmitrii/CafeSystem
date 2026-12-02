@@ -1,5 +1,5 @@
 import { useParams } from "react-router-dom";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { API_BASE_URL } from "../../auth";
 import CreateIngredientModal from "./tech-card/CreateIngredientModal";
 import IngredientEditor from "./tech-card/IngredientEditor";
@@ -72,6 +72,8 @@ const formatMoney = (value) => {
     return num.toLocaleString("ru-RU", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 };
 
+const getTechItemId = (item) => item.techProductId ?? item.techProductID ?? item.id ?? item.techId;
+
 export default function TechCardPage() {
     const { dishId, preparationId } = useParams();
     const ownerType = preparationId ? "preparation" : "dish";
@@ -98,7 +100,8 @@ export default function TechCardPage() {
     const [createIngredientForm, setCreateIngredientForm] = useState(createEmptyIngredientForm);
     const [createIngredientError, setCreateIngredientError] = useState("");
     const [createIngredientLoading, setCreateIngredientLoading] = useState(false);
-    const [deletingItemId, setDeletingItemId] = useState(null);
+    const deletingItemIdRef = useRef(null);
+    const editingItemIdRef = useRef(null);
 
     const normalizeName = (name) => String(name || "").trim().toLowerCase();
 
@@ -447,6 +450,7 @@ export default function TechCardPage() {
             setSelectedIngredientType("product");
             setWeight("");
             setWaste("");
+            editingItemIdRef.current = null;
             setEditingTechProductId(null);
             await loadTechCard();
         } catch (err) {
@@ -458,8 +462,11 @@ export default function TechCardPage() {
     };
 
     const startEditItem = (item) => {
+        const id = getTechItemId(item);
+        if (id == null || id === deletingItemIdRef.current) return;
         setItemError("");
-        setEditingTechProductId(item.techProductId);
+        editingItemIdRef.current = id;
+        setEditingTechProductId(id);
         if (item.ingredientPreparationId != null) {
             setSelectedIngredientType("preparation");
             setSelectedIngredientId(String(item.ingredientPreparationId));
@@ -479,6 +486,7 @@ export default function TechCardPage() {
 
     const cancelEdit = () => {
         setItemError("");
+        editingItemIdRef.current = null;
         setEditingTechProductId(null);
         setSelectedIngredientId("");
         setSelectedIngredientType("product");
@@ -487,13 +495,9 @@ export default function TechCardPage() {
     };
 
     const deleteItem = (item) => {
-        if (!item || deletingItemId != null) return;
+        if (!item || deletingItemIdRef.current != null) return;
 
-        const idToDelete =
-            item.techProductId ??
-            item.techProductID ??
-            item.id ??
-            item.techId;
+        const idToDelete = getTechItemId(item);
 
         if (idToDelete === undefined || idToDelete === null) {
             console.error("Нет корректного ID для удаления ингредиента:", item);
@@ -503,7 +507,7 @@ export default function TechCardPage() {
 
         if (!window.confirm("Удалить этот ингредиент из техкарты?")) return;
 
-        setDeletingItemId(idToDelete);
+        deletingItemIdRef.current = idToDelete;
         setItemError("");
 
         fetch(`${API_TECH}/${idToDelete}`, {
@@ -516,17 +520,8 @@ export default function TechCardPage() {
                 }
             })
             .then(() => {
-                setItems((prev) =>
-                    prev.filter((entry) => {
-                        const currentId =
-                            entry.techProductId ??
-                            entry.techProductID ??
-                            entry.id ??
-                            entry.techId;
-                        return currentId !== idToDelete;
-                    })
-                );
-                if (editingTechProductId != null && String(editingTechProductId) === String(idToDelete)) {
+                setItems((prev) => prev.filter((entry) => getTechItemId(entry) !== idToDelete));
+                if (editingItemIdRef.current === idToDelete) {
                     cancelEdit();
                 }
             })
@@ -534,7 +529,7 @@ export default function TechCardPage() {
                 console.error(err);
                 setItemError(err.message || "Не удалось удалить ингредиент из техкарты.");
             })
-            .finally(() => setDeletingItemId(null));
+            .finally(() => { deletingItemIdRef.current = null; });
     };
 
     const submitCreateIngredient = async (e) => {
@@ -661,7 +656,7 @@ export default function TechCardPage() {
         const unitCostUnit = item.productId != null
             ? product?.baseUnit ?? product?.unit ?? "ед."
             : "г";
-        const id = item.techProductId ?? item.techProductID ?? item.id ?? item.techId
+        const id = getTechItemId(item)
             ?? `${item.productId ?? item.ingredientPreparationId}-${index}`;
 
         return {

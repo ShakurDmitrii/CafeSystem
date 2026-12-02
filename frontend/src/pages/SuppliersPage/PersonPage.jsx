@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { API_BASE_URL } from "../../auth";
 import AddPersonForm from "./AddPersonForm";
@@ -58,6 +58,8 @@ export default function PersonPage() {
     const [loadingHistoryId, setLoadingHistoryId] = useState(null);
     const [reversingPaymentId, setReversingPaymentId] = useState(null);
     const [paymentHistory, setPaymentHistory] = useState({});
+    const expandedHistoryIdRef = useRef(null);
+    const paymentHistoryRequestsRef = useRef(new Map());
 
     const loadPersons = async () => {
         setLoading(true);
@@ -176,17 +178,20 @@ export default function PersonPage() {
                 })
             });
             await parseResponse(response);
-            await loadPersons();
-            if (expandedHistoryId === person.personID) {
-                await loadPaymentHistory(person.personID, true);
-            } else {
-                setPaymentHistory((current) => {
-                    if (!(person.personID in current)) return current;
-                    const next = { ...current };
-                    delete next[person.personID];
-                    return next;
-                });
-            }
+            const personId = person.personID;
+            paymentHistoryRequestsRef.current.delete(personId);
+            setLoadingHistoryId((current) => current === personId ? null : current);
+            setPaymentHistory((current) => {
+                if (!(personId in current)) return current;
+                const next = { ...current };
+                delete next[personId];
+                return next;
+            });
+
+            await Promise.all([
+                loadPersons(),
+                expandedHistoryIdRef.current === personId ? loadPaymentHistory(personId, true) : null
+            ]);
             setMessage({
                 type: "success",
                 text: `${person.name}: выплата ${formatMoney(normalizedAmount)} сохранена в общем журнале.`
@@ -203,26 +208,32 @@ export default function PersonPage() {
 
     const loadPaymentHistory = async (personId, force = false) => {
         if (!force && paymentHistory[personId]) return;
+        const requests = paymentHistoryRequestsRef.current;
+        const request = Symbol();
+        requests.set(personId, request);
         setLoadingHistoryId(personId);
         try {
             const response = await fetch(`${API_PAYROLL}/employees/${personId}/payments?page=0&size=50`);
             const data = await parseResponse(response);
+            if (requests.get(personId) !== request) return;
             setPaymentHistory((current) => ({ ...current, [personId]: data?.items || [] }));
         } catch (error) {
+            if (requests.get(personId) !== request) return;
             console.error("Ошибка загрузки истории выплат:", error);
             setMessage({ type: "error", text: error.message || "Не удалось загрузить историю выплат." });
         } finally {
-            setLoadingHistoryId(null);
+            if (requests.get(personId) === request) {
+                requests.delete(personId);
+                setLoadingHistoryId((current) => current === personId ? null : current);
+            }
         }
     };
 
     const handleToggleHistory = async (personId) => {
-        if (expandedHistoryId === personId) {
-            setExpandedHistoryId(null);
-            return;
-        }
-        setExpandedHistoryId(personId);
-        await loadPaymentHistory(personId);
+        const nextId = expandedHistoryIdRef.current === personId ? null : personId;
+        expandedHistoryIdRef.current = nextId;
+        setExpandedHistoryId(nextId);
+        if (nextId != null) await loadPaymentHistory(nextId);
     };
 
     const handleReversePayment = async (person, payment) => {

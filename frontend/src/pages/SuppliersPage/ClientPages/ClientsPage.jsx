@@ -54,6 +54,7 @@ export default function ClientsPage() {
     const [newClient, setNewClient] = useState({ fullName: "", number: "" });
     const [searchQuery, setSearchQuery] = useState(searchParams.get("q") || "");
     const profileRequestSeqRef = useRef(0);
+    const selectedClientIdRef = useRef(null);
 
     const updateUrl = (updates) => {
         setSearchParams((current) => {
@@ -101,6 +102,7 @@ export default function ClientsPage() {
     }, []);
 
     const loadClientProfile = async (clientId) => {
+        if (selectedClientIdRef.current !== clientId) return;
         const requestId = ++profileRequestSeqRef.current;
         setClientOrdersLoading(true);
         try {
@@ -127,6 +129,7 @@ export default function ClientsPage() {
     };
 
     const selectView = (view) => {
+        selectedClientIdRef.current = null;
         profileRequestSeqRef.current += 1;
         setViewMode(view);
         setSelectedClient(null);
@@ -136,6 +139,7 @@ export default function ClientsPage() {
     };
 
     const handleClientSelect = (client) => {
+        selectedClientIdRef.current = client.clientId;
         setSelectedClient(client);
         setViewMode("details");
         setVkLinkCode(null);
@@ -192,9 +196,7 @@ export default function ClientsPage() {
 
     const refreshDebtData = async (clientId) => {
         await Promise.all([loadDutyClients(), loadClients()]);
-        if (selectedClient?.clientId === clientId) {
-            await loadClientProfile(clientId);
-        }
+        await loadClientProfile(clientId);
     };
 
     const markAllDutyAsPaid = async (clientId) => {

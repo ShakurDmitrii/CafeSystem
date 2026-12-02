@@ -107,7 +107,7 @@ export default function ConsignmentItemsModal({
                         ref={closeButtonRef}
                         type="button"
                         className={styles.closeButton}
-                        onClick={onClose}
+                        onClick={() => onClose()}
                         disabled={busyRef.current}
                     >
                         Закрыть
