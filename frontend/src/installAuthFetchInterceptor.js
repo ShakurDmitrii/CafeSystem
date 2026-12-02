@@ -40,7 +40,7 @@ export function installAuthFetchInterceptor() {
             throw networkError;
         }
 
-        if (response.status === 401) {
+        if (response.status === 401 && isBackendRequest(url)) {
             clearAuth();
             window.dispatchEvent(new CustomEvent("auth:unauthorized"));
         }
