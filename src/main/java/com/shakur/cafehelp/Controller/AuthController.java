@@ -38,7 +38,10 @@ public class AuthController {
     }
 
     @PostMapping("/bootstrap")
-    public UserAccountDTO bootstrap(@RequestBody UserAccountCreateRequestDTO request) {
-        return userAccountService.bootstrapOwner(request);
+    public UserAccountDTO bootstrap(
+            @RequestBody UserAccountCreateRequestDTO request,
+            @RequestHeader(value = "X-Bootstrap-Secret", required = false) String secret
+    ) {
+        return userAccountService.bootstrapOwner(request, secret);
     }
 }

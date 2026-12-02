@@ -647,7 +647,7 @@ public List<OrderDTO> getOrders() {
                 .where(ORDER.ORDERID.eq(orderId))
                 .execute();
         if (updated != 1) {
-            throw new RuntimeException("Заказ с id " + orderId + " не найден");
+            throw new OrderNotFoundException(orderId);
         }
         return getOrderById(orderId);
     }
@@ -1022,13 +1022,13 @@ public List<OrderDTO> getOrders() {
                 .fetchOne();
 
         if (order == null) {
-            throw new RuntimeException("Заказ с id " + orderId + " не найден");
+            throw new OrderNotFoundException(orderId);
         }
         ensureOrderActive(orderId);
 
         List<OrderLineItem> rows = loadOrderLineItems(orderId);
         if (rows.isEmpty()) {
-            throw new RuntimeException("В заказе нет позиций для печати");
+            throw new InvalidOrderRequestException("В заказе нет позиций для печати");
         }
 
         List<Map<String, Object>> items = new java.util.ArrayList<>(rows.stream().map(r -> {

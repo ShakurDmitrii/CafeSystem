@@ -48,9 +48,7 @@ public class OrderController {
         } catch (OrderStateConflictException e) {
             return orderError(HttpStatus.CONFLICT, "ORDER_STATE_CONFLICT", e.getMessage());
         } catch (Exception e) {
-            log.error("Ошибка обработки запроса", e);
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body(Map.of("error", e.getMessage()));
+            return unexpectedOrderError("error", "Ошибка создания заказа", e);
         }
     }
     // Добавление задержки заказа
@@ -85,13 +83,12 @@ public class OrderController {
             return ResponseEntity.ok(updatedOrder);
         } catch (OrderStateConflictException e) {
             return orderError(HttpStatus.CONFLICT, "ORDER_STATE_CONFLICT", e.getMessage());
-        } catch (RuntimeException e) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                    .body(Map.of("message", e.getMessage()));
+        } catch (OrderNotFoundException e) {
+            return orderError(HttpStatus.BAD_REQUEST, "ORDER_NOT_FOUND", e.getMessage());
+        } catch (InvalidOrderRequestException | IllegalArgumentException e) {
+            return orderError(HttpStatus.BAD_REQUEST, "INVALID_ORDER", e.getMessage());
         } catch (Exception e) {
-            log.error("Ошибка обработки запроса", e);
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body(Map.of("message", "Ошибка обновления оплаты: " + e.getMessage()));
+            return unexpectedOrderError("message", "Ошибка обновления оплаты", e);
         }
     }
 
@@ -101,13 +98,10 @@ public class OrderController {
             return ResponseEntity.ok(orderService.markOrderIssued(orderId));
         } catch (OrderStateConflictException e) {
             return orderError(HttpStatus.CONFLICT, "ORDER_STATE_CONFLICT", e.getMessage());
-        } catch (RuntimeException e) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                    .body(Map.of("message", e.getMessage()));
+        } catch (OrderNotFoundException e) {
+            return orderError(HttpStatus.BAD_REQUEST, "ORDER_NOT_FOUND", e.getMessage());
         } catch (Exception e) {
-            log.error("Ошибка обработки запроса", e);
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body(Map.of("message", "Ошибка выдачи заказа: " + e.getMessage()));
+            return unexpectedOrderError("message", "Ошибка выдачи заказа", e);
         }
     }
 
@@ -252,13 +246,10 @@ public class OrderController {
             return orderError(HttpStatus.CONFLICT, "ORDER_STATE_CONFLICT", e.getMessage());
         } catch (InvalidOrderRequestException e) {
             return orderError(HttpStatus.BAD_REQUEST, "INVALID_ORDER", e.getMessage());
-        } catch (RuntimeException e) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                    .body(Map.of("message", e.getMessage()));
+        } catch (OrderNotFoundException e) {
+            return orderError(HttpStatus.BAD_REQUEST, "ORDER_NOT_FOUND", e.getMessage());
         } catch (Exception e) {
-            log.error("Ошибка обработки запроса", e);
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body(Map.of("message", "Ошибка добавления блюд: " + e.getMessage()));
+            return unexpectedOrderError("message", "Ошибка добавления блюд", e);
         }
     }
 
@@ -281,13 +272,14 @@ public class OrderController {
                     deliveryAddress
             );
             return ResponseEntity.ok(payload);
-        } catch (RuntimeException e) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                    .body(Map.of("message", e.getMessage()));
+        } catch (OrderNotFoundException e) {
+            return orderError(HttpStatus.BAD_REQUEST, "ORDER_NOT_FOUND", e.getMessage());
+        } catch (InvalidOrderRequestException e) {
+            return orderError(HttpStatus.BAD_REQUEST, "INVALID_ORDER", e.getMessage());
+        } catch (OrderStateConflictException e) {
+            return orderError(HttpStatus.BAD_REQUEST, "ORDER_STATE_CONFLICT", e.getMessage());
         } catch (Exception e) {
-            log.error("Ошибка обработки запроса", e);
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body(Map.of("message", "Ошибка подготовки данных для печати: " + e.getMessage()));
+            return unexpectedOrderError("message", "Ошибка подготовки данных для печати", e);
         }
     }
 
@@ -328,6 +320,11 @@ public class OrderController {
         public void setDeliveryAddress(String deliveryAddress) {
             this.deliveryAddress = deliveryAddress;
         }
+    }
+
+    private ResponseEntity<Map<String, String>> unexpectedOrderError(String field, String message, Exception e) {
+        log.error(message, e);
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of(field, message));
     }
 
     private ResponseEntity<Map<String, String>> orderError(HttpStatus status, String code, String message) {

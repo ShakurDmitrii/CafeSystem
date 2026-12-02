@@ -63,7 +63,7 @@ public class ServiceTokenAuthenticationFilter extends OncePerRequestFilter {
                     new UsernamePasswordAuthenticationToken(
                             "cafehelp-internal-service",
                             null,
-                            List.of(new SimpleGrantedAuthority("ROLE_OWNER"))
+                            List.of(new SimpleGrantedAuthority("ROLE_SERVICE"))
                     );
             SecurityContextHolder.getContext().setAuthentication(authentication);
         }
