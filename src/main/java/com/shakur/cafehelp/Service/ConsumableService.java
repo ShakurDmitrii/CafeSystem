@@ -183,7 +183,8 @@ public class ConsumableService {
             if (actual.compareTo(new BigDecimal("1000000")) > 0 || surcharge.compareTo(new BigDecimal("1000000")) > 0) {
                 throw new InvalidOrderRequestException("Количество или доплата за расходник превышает допустимый предел");
             }
-            boolean manual = override != null && (actual.compareTo(suggested) != 0 || surcharge.signum() > 0);
+            boolean manual = override != null && (Boolean.TRUE.equals(override.getManualOverride())
+                    || actual.compareTo(suggested) != 0 || surcharge.signum() > 0);
             if (actual.signum() > 0 || surcharge.signum() > 0 || suggested.signum() > 0) {
                 rows.add(new PreparedConsumable(
                         product.getProductId(), product.getProductName(), product.getItemType(), product.getBaseUnit(),

@@ -631,7 +631,7 @@ public class ShiftService {
         totals.put("expenses", shift.getExpenses() != null ? shift.getExpenses() : BigDecimal.ZERO);
         totals.put(
                 "profit",
-                shift.getProfit() != null
+                shift.getEndtime() != null && shift.getProfit() != null
                         ? shift.getProfit()
                         : BigDecimal.valueOf(totalRevenue)
                                 .subtract(BigDecimal.valueOf(totalCost))
@@ -696,7 +696,7 @@ public class ShiftService {
                             .mapToDouble(item -> (item.price() != null ? item.price() : 0.0) * item.qty())
                             .sum();
                     Double amount = order.getAmount();
-                    if (amount == null || amount <= 0) {
+                    if (amount == null) {
                         return itemsTotal;
                     }
                     return amount - deliveryExpense(
