@@ -184,8 +184,8 @@ export default function PersonnelRoster({
             ) : (
                 <div className={styles.rosterList}>
                     {people.map((person) => {
-                        const isBusy = deletingPersonId === person.personID
-                            || payingPersonId === person.personID;
+                        const isDeleting = deletingPersonId === person.personID;
+                        const isBusy = isDeleting || payingPersonId === person.personID;
                         const historyOpen = expandedHistoryId === person.personID;
 
                         return (
@@ -251,7 +251,7 @@ export default function PersonnelRoster({
                                             disabled={isBusy}
                                             onClick={() => onArchive(person)}
                                         >
-                                            {isBusy ? "Архивируем…" : "В архив"}
+                                            {isDeleting ? "Архивируем…" : "В архив"}
                                         </button>
                                     </div>
                                 </div>

@@ -179,6 +179,13 @@ export default function PersonPage() {
             await loadPersons();
             if (expandedHistoryId === person.personID) {
                 await loadPaymentHistory(person.personID, true);
+            } else {
+                setPaymentHistory((current) => {
+                    if (!(person.personID in current)) return current;
+                    const next = { ...current };
+                    delete next[person.personID];
+                    return next;
+                });
             }
             setMessage({
                 type: "success",
