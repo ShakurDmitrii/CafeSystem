@@ -1,3 +1,5 @@
+import { formatMoney as formatRubles } from "../../../utils/formatters";
+
 export const normalizeCollection = (value) => {
     if (Array.isArray(value)) return value;
     if (!value || typeof value !== "object") return [];
@@ -31,15 +33,7 @@ export const parseResponseMessage = (raw, fallback) => {
     }
 };
 
-export const formatMoney = (value) => {
-    const amount = Number(value ?? 0);
-    return new Intl.NumberFormat("ru-RU", {
-        style: "currency",
-        currency: "RUB",
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2
-    }).format(Number.isFinite(amount) ? amount : 0);
-};
+export const formatMoney = (value) => formatRubles(value, { minimumFractionDigits: 2, fallback: 0 });
 
 export const formatQuantity = (value) => {
     const quantity = Number(value ?? 0);

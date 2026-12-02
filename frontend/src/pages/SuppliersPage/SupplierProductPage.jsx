@@ -12,6 +12,7 @@ import SupplierAssortmentHero from "./supplier-products/SupplierAssortmentHero";
 import SupplierProductEditor from "./supplier-products/SupplierProductEditor";
 import styles from "./SuppliersProductPage.module.css";
 import { describeHttpStatus } from "../../utils/apiError";
+import { formatMoney } from "../../utils/formatters";
 import { unitLabel } from "../../utils/units";
 import { findProductByName, presetForUnit } from "../../components/forms/units";
 
@@ -102,14 +103,10 @@ const formatNumber = (value, maximumFractionDigits = 4) => {
     });
 };
 
-const formatMoney = (value) => {
+const formatSupplierPrice = (value) => {
     const number = Number(value);
-    if (!Number.isFinite(number)) return "—";
-    const digits = Math.abs(number) > 0 && Math.abs(number) < 1 ? 4 : 2;
-    return number.toLocaleString("ru-RU", {
-        minimumFractionDigits: 0,
-        maximumFractionDigits: digits
-    });
+    const maximumFractionDigits = Math.abs(number) > 0 && Math.abs(number) < 1 ? 4 : 2;
+    return formatMoney(number, { style: "decimal", maximumFractionDigits, fallback: "—" });
 };
 
 export default function SupplierProductPage() {
@@ -265,8 +262,8 @@ export default function SupplierProductPage() {
             initial: (product.productName || "П").slice(0, 1).toLocaleUpperCase("ru"),
             imageUrl: product.imageUrl,
             favorite: product.isFavorite,
-            purchasePriceLabel: `${formatMoney(product.productPrice)} ₽/${unitLabel(product.unit)}`,
-            basePriceLabel: `${formatMoney(hasStockPrice ? stockPrice : calculatedBasePrice)} ₽/${unitLabel(product.baseUnit)}`,
+            purchasePriceLabel: `${formatSupplierPrice(product.productPrice)} ₽/${unitLabel(product.unit)}`,
+            basePriceLabel: `${formatSupplierPrice(hasStockPrice ? stockPrice : calculatedBasePrice)} ₽/${unitLabel(product.baseUnit)}`,
             hasStockPrice,
             conversionLabel: factor === 1 && product.unit === product.baseUnit
                 ? `Учёт в ${unitLabel(product.baseUnit)}`
@@ -282,7 +279,7 @@ export default function SupplierProductPage() {
         if (!Number.isFinite(price) || price < 0 || !Number.isFinite(factor) || factor <= 0) {
             return `0 ₽ за 1 ${unitLabel(form.baseUnit)}`;
         }
-        return `${formatMoney(price / factor)} ₽ за 1 ${unitLabel(form.baseUnit)}`;
+        return `${formatSupplierPrice(price / factor)} ₽ за 1 ${unitLabel(form.baseUnit)}`;
     }, [form.baseUnit, form.productPrice, form.unitFactor]);
 
     const updateSearchParam = (key, value, defaultValue = "") => {

@@ -5,6 +5,7 @@ import MovementHero from "./movement-page/MovementHero";
 import MovementFilters from "./movement-page/MovementFilters";
 import MovementLedger from "./movement-page/MovementLedger";
 import styles from "./Movement.module.css";
+import { formatMoney } from "../../utils/formatters";
 import { unitLabel } from "../../utils/units";
 
 const API_MOVEMENTS = `${API_BASE_URL}/movements`;
@@ -16,7 +17,9 @@ const formatNumber = (value) => {
     return Number.isFinite(num) ? num.toLocaleString("ru-RU") : "0";
 };
 
-const formatCurrency = (value) => `${formatNumber(value)} ₽`;
+const formatCurrency = (value) => (
+    `${formatMoney(value, { style: "decimal", maximumFractionDigits: 3, fallback: 0 })} ₽`
+);
 
 const formatDate = (value) => {
     if (!value) return "—";
@@ -564,10 +567,10 @@ export default function MovementPage() {
                                     <td>{r.productName ?? productMap[r.productId] ?? `Товар #${r.productId}`}</td>
                                     <td>{formatDate(r.docDate)}</td>
                                     <td>{formatNumber(r.quantity)}</td>
-                                    <td>{r.unitPrice != null ? `${formatNumber(r.unitPrice)} ₽` : "—"}</td>
-                                    <td>{r.lineTotal != null ? `${formatNumber(r.lineTotal)} ₽` : "—"}</td>
+                                    <td>{r.unitPrice != null ? formatCurrency(r.unitPrice) : "—"}</td>
+                                    <td>{r.lineTotal != null ? formatCurrency(r.lineTotal) : "—"}</td>
                                     <td className={Number(r.priceDelta) > 0 ? styles.deltaUp : Number(r.priceDelta) < 0 ? styles.deltaDown : ""}>
-                                        {r.priceDelta != null ? `${Number(r.priceDelta) > 0 ? "+" : ""}${formatNumber(r.priceDelta)} ₽` : "—"}
+                                        {r.priceDelta != null ? `${Number(r.priceDelta) > 0 ? "+" : ""}${formatCurrency(r.priceDelta)}` : "—"}
                                     </td>
                                     <td className={Number(r.quantityDelta) > 0 ? styles.deltaUp : Number(r.quantityDelta) < 0 ? styles.deltaDown : ""}>
                                         {r.quantityDelta != null ? `${Number(r.quantityDelta) > 0 ? "+" : ""}${formatNumber(r.quantityDelta)}` : "—"}

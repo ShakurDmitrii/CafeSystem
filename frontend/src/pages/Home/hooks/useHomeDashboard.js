@@ -125,6 +125,7 @@ export default function useHomeDashboard(auth) {
                                 (id) => personsById.get(Number(id)) || `Сотрудник #${id}`
                             );
                         }
+                        if (shift.personCode == null || shift.personCode === "") return [];
                         return [
                             personsById.get(Number(shift.personCode))
                             || `Сотрудник #${shift.personCode}`

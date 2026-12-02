@@ -13,40 +13,6 @@
     gap: 22px;
 }
 
-.hero {
-    position: relative;
-    isolation: isolate;
-    display: grid;
-    grid-template-columns: minmax(0, 1.14fr) minmax(290px, 0.86fr);
-    gap: clamp(28px, 5vw, 70px);
-    overflow: hidden;
-    padding: clamp(28px, 4vw, 48px);
-    border-radius: var(--radius-lg);
-    background:
-        repeating-linear-gradient(0deg, transparent 0, transparent 38px, rgba(255, 255, 255, 0.035) 39px),
-        linear-gradient(135deg, #122e25 0%, #174b38 58%, #23664b 100%);
-    color: #fff;
-    box-shadow: var(--shadow-md);
-}
-
-.hero::after {
-    position: absolute;
-    z-index: -1;
-    right: -90px;
-    bottom: -200px;
-    width: 390px;
-    height: 390px;
-    border: 62px solid rgba(219, 242, 230, 0.055);
-    border-radius: 50%;
-    content: "";
-}
-
-.heroCopy {
-    align-self: center;
-    min-width: 0;
-}
-
-.heroCopy > p,
 .sectionHeading p {
     margin: 0;
     color: #83ddb5;
@@ -57,136 +23,25 @@
     text-transform: uppercase;
 }
 
-.heroCopy h1 {
-    max-width: 700px;
-    margin: 12px 0 0;
-    color: #fff;
-    font-family: var(--font-display);
-    font-size: clamp(38px, 5vw, 64px);
-    letter-spacing: -0.04em;
-    line-height: 0.98;
-    text-wrap: balance;
-}
-
-.heroCopy > span {
-    display: block;
-    max-width: 650px;
-    margin-top: 20px;
-    color: rgba(240, 249, 244, 0.78);
-    font-size: clamp(15px, 1.4vw, 18px);
-    line-height: 1.62;
-    text-wrap: pretty;
-}
-
-.heroActions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 24px;
-}
-
-.heroActions button {
-    min-height: 44px;
-    border: 1px solid rgba(228, 245, 236, 0.22);
-    border-radius: var(--radius-sm);
-    background: rgba(239, 249, 244, 0.08);
-    color: #fff;
-    cursor: pointer;
-    padding: 9px 13px;
-    font-weight: 750;
-    transition: background-color 140ms ease, transform 140ms ease;
-}
-
-.heroActions button:first-child,
-.heroActions button[aria-pressed="true"] {
-    border-color: #7ed3ac;
-    background: #dff4e9;
-    color: #153e30;
-}
-
-.heroActions button:hover:not(:disabled) {
-    background: rgba(239, 249, 244, 0.16);
-    transform: translateY(-1px);
-}
-
-.heroActions button:first-child:hover:not(:disabled),
-.heroActions button[aria-pressed="true"]:hover {
-    background: #cfeadb;
-}
-
-.heroActions button:disabled {
-    cursor: wait;
-    opacity: 0.6;
-}
-
-.flowBoard {
-    align-self: center;
-    min-width: 0;
-    padding: 18px;
-    border: 1px solid rgba(228, 245, 236, 0.22);
-    border-radius: 20px;
-    background: rgba(240, 250, 245, 0.08);
-}
-
-.flowBoard > span {
-    display: block;
-    margin-bottom: 8px;
-    color: rgba(237, 248, 242, 0.58);
-    font-family: var(--font-data);
-    font-size: 9px;
-    font-weight: 700;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-}
-
-.flowBoard > div {
-    display: grid;
-    grid-template-columns: 13px minmax(0, 1fr) auto;
-    gap: 11px;
-    align-items: center;
-    padding: 14px 0;
-    border-bottom: 1px solid rgba(231, 246, 238, 0.15);
-}
-
-.flowBoard > div:last-child {
-    border-bottom: 0;
-}
-
-.flowBoard i,
 .ledgerMarker > span {
     width: 9px;
     height: 9px;
     border-radius: 50%;
 }
 
-.flow_receipt,
 .type_receipt {
     background: #83ddb5;
     box-shadow: 0 0 0 4px rgba(131, 221, 181, 0.12);
 }
 
-.flow_movement,
 .type_movement {
     background: #f0c36c;
     box-shadow: 0 0 0 4px rgba(240, 195, 108, 0.12);
 }
 
-.flow_writeoff,
 .type_writeoff {
     background: #e58e7d;
     box-shadow: 0 0 0 4px rgba(229, 142, 125, 0.12);
-}
-
-.flowBoard strong {
-    font-family: var(--font-display);
-    font-size: 14px;
-}
-
-.flowBoard small {
-    color: rgba(237, 248, 242, 0.6);
-    font-family: var(--font-data);
-    font-size: 10px;
-    font-variant-numeric: tabular-nums;
 }
 
 .ledgerSection {
@@ -769,14 +624,6 @@
 }
 
 @media (max-width: 900px) {
-    .hero {
-        grid-template-columns: 1fr;
-    }
-
-    .flowBoard {
-        align-self: stretch;
-    }
-
     .ledgerRow {
         grid-template-columns: 38px minmax(0, 1fr);
     }
@@ -793,16 +640,6 @@
 }
 
 @media (max-width: 640px) {
-    .hero {
-        padding: 25px 20px;
-        border-radius: 20px;
-    }
-
-    .heroCopy h1 {
-        font-size: clamp(34px, 12vw, 47px);
-    }
-
-    .heroActions button,
     .filters .resetButton {
         width: 100%;
     }
@@ -839,7 +676,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .heroActions button,
     .resetButton,
     .refreshBtn,
     .pickerButton,

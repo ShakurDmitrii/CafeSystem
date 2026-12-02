@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { API_BASE_URL } from "../../auth";
+import { formatMoney } from "../../utils/formatters";
 import DeletePreparationModal from "./preparations-page/DeletePreparationModal";
 import PreparationEditor from "./preparations-page/PreparationEditor";
 import PreparationsHero from "./preparations-page/PreparationsHero";
@@ -16,15 +17,6 @@ const formatQuantity = (value) => {
     const num = Number(value ?? 0);
     if (!Number.isFinite(num)) return "0";
     return num.toLocaleString("ru-RU", { maximumFractionDigits: 2 });
-};
-
-const formatMoney = (value) => {
-    const num = Number(value ?? 0);
-    if (!Number.isFinite(num)) return "0";
-    return num.toLocaleString("ru-RU", {
-        minimumFractionDigits: 0,
-        maximumFractionDigits: 2
-    });
 };
 
 const createPreparationForm = () => ({
@@ -218,7 +210,7 @@ export default function PreparationsPage() {
                 id,
                 name: preparation.preparationName || "Без названия",
                 outputLabel: `${formatQuantity(preparation.outputWeight)} г`,
-                costLabel: `${formatMoney(preparation.cost)} ₽`,
+                costLabel: `${formatMoney(preparation.cost, { style: "decimal", fallback: 0 })} ₽`,
                 totalStock,
                 totalStockLabel: totalStock > 0
                     ? `${formatQuantity(totalStock)} г в наличии`

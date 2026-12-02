@@ -1,9 +1,6 @@
 .page { display: grid; gap: 18px; color: #173c34; }
-.hero, .section, .actionCard, .desktopNotice { border: 1px solid #d4e1dc; border-radius: 18px; background: #fff; }
-.hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; padding: clamp(24px, 4vw, 46px); color: #f5fbf8; background: radial-gradient(circle at 90% 10%, rgba(154, 215, 194, .27), transparent 34%), #183f36; }
-.hero h1, .section h2, .actionCard h2, .desktopNotice h1 { margin: 0; font-family: var(--font-display); }
-.hero h1 { max-width: 680px; font-size: clamp(34px, 5vw, 62px); line-height: .98; }
-.hero p:not(.kicker) { max-width: 700px; margin: 16px 0 0; color: #bfd4cc; line-height: 1.6; }
+.section, .actionCard, .desktopNotice { border: 1px solid #d4e1dc; border-radius: 18px; background: #fff; }
+.section h2, .actionCard h2, .desktopNotice h1 { margin: 0; font-family: var(--font-display); }
 .kicker { margin: 0 0 9px; color: #76a99a; font-size: 11px; font-weight: 850; letter-spacing: .14em; text-transform: uppercase; }
 .section { padding: 24px; }
 .section > header { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-bottom: 16px; }
@@ -25,10 +22,9 @@
 .actionCard { position: relative; overflow: hidden; padding: 26px; }
 .actionCard p { min-height: 52px; color: #607b72; line-height: 1.55; }
 .actionNumber { position: absolute; top: 15px; right: 20px; color: #d9e8e2; font-family: var(--font-display); font-size: 42px; }
-.primaryButton, .secondaryButton, .refreshButton { min-height: 42px; padding: 10px 16px; border: 1px solid transparent; border-radius: 10px; font-weight: 850; }
+.primaryButton, .secondaryButton { min-height: 42px; padding: 10px 16px; border: 1px solid transparent; border-radius: 10px; font-weight: 850; }
 .primaryButton { color: #fff; background: #225b4d; }
-.secondaryButton, .refreshButton { color: #225b4d; border-color: #bcd1ca; background: #f8fbfa; }
-.refreshButton { color: #f0f9f5; border-color: rgba(255,255,255,.25); background: rgba(255,255,255,.08); }
+.secondaryButton { color: #225b4d; border-color: #bcd1ca; background: #f8fbfa; }
 .page button:disabled { cursor: not-allowed; opacity: .55; }
 .successMessage, .errorMessage { padding: 13px 16px; border-radius: 11px; font-size: 12px; font-weight: 750; overflow-wrap: anywhere; }
 .successMessage { color: #22634e; background: #e1f3ec; }
@@ -49,5 +45,5 @@
 .desktopNotice > span { color: #2f856b; font-size: 11px; font-weight: 850; text-transform: uppercase; }
 .desktopNotice h1 { max-width: 760px; margin-top: 12px; font-size: clamp(34px, 5vw, 58px); }
 .desktopNotice p { max-width: 720px; color: #607b72; line-height: 1.65; }
-@media (max-width: 800px) { .hero, .section > header { align-items: stretch; flex-direction: column; } .checkGrid, .actionsGrid { grid-template-columns: 1fr; } .serviceRow { grid-template-columns: auto 1fr; } .serviceRow small { grid-column: 2; } }
+@media (max-width: 800px) { .section > header { align-items: stretch; flex-direction: column; } .checkGrid, .actionsGrid { grid-template-columns: 1fr; } .serviceRow { grid-template-columns: auto 1fr; } .serviceRow small { grid-column: 2; } }
 @media (max-width: 640px) { .integrationFields { grid-template-columns: 1fr; } }
