@@ -8,7 +8,6 @@ export default function ProductEditor({
     form,
     suppliers,
     dishCategories,
-    unitOptions,
     editingProductId,
     saving,
     uploadingImage,

@@ -28,14 +28,6 @@ const UNIT_PRESETS = {
     pcs: { baseUnit: "pcs", unitFactor: "1" }
 };
 
-const UNIT_OPTIONS = [
-    { value: "g", label: "Граммы (g)" },
-    { value: "kg", label: "Килограммы (kg)" },
-    { value: "ml", label: "Миллилитры (ml)" },
-    { value: "l", label: "Литры (l)" },
-    { value: "pcs", label: "Штуки (pcs)" }
-];
-
 const SORT_OPTIONS = new Set(["name_asc", "name_desc", "price_asc", "price_desc"]);
 
 const createEmptyForm = () => ({
@@ -511,7 +503,6 @@ export default function ProductsPage() {
                     form={form}
                     suppliers={suppliers}
                     dishCategories={dishCategories}
-                    unitOptions={UNIT_OPTIONS}
                     editingProductId={editingProductId}
                     saving={saving}
                     uploadingImage={uploadingImage}
