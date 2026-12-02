@@ -118,7 +118,9 @@ def filter_by_time_range(
             (frame["saleDate"] >= previous_start)
             & (frame["saleDate"] < current_start)
         ].copy()
-    return frame.loc[frame["saleDate"] >= current_start].copy()
+    return frame.loc[
+        (frame["saleDate"] >= current_start) & (frame["saleDate"] < current_time)
+    ].copy()
 
 
 def _safe_sum(series: pd.Series) -> float:
@@ -131,6 +133,7 @@ def calculate_kpi(
     time_range: str,
     *,
     model_accuracy: float | None = None,
+    range_end: datetime | None = None,
 ) -> dict[str, float | int | None]:
     if frame.empty:
         return {
@@ -141,8 +144,9 @@ def calculate_kpi(
             "model_accuracy": model_accuracy,
         }
 
-    current = filter_by_time_range(frame, time_range)
-    previous = filter_by_time_range(frame, time_range, previous=True)
+    range_end = range_end or datetime.now()
+    current = filter_by_time_range(frame, time_range, now=range_end)
+    previous = filter_by_time_range(frame, time_range, previous=True, now=range_end)
 
     total_profit = _safe_sum(current["profit"])
     total_sales = int(current["quantity"].sum())
@@ -171,8 +175,11 @@ def analyze_top_rolls(
     frame: pd.DataFrame,
     time_range: str,
     limit: int = 10,
+    *,
+    sort_by: str = "sales",
+    range_end: datetime | None = None,
 ) -> list[dict[str, Any]]:
-    current = filter_by_time_range(frame, time_range)
+    current = filter_by_time_range(frame, time_range, now=range_end)
     if current.empty or "rollName" not in current.columns:
         return []
 
@@ -183,9 +190,6 @@ def analyze_top_rolls(
             profit=("profit", lambda values: values.sum(min_count=1)),
             revenue=("totalAmount", "sum"),
         )
-        .sort_values("quantity", ascending=False)
-        .head(limit)
-        .copy()
     )
     grouped["profit"] = grouped["profit"].fillna(0.0)
     grouped["margin"] = np.where(
@@ -193,6 +197,8 @@ def analyze_top_rolls(
         grouped["profit"] / grouped["revenue"] * 100,
         0.0,
     )
+    sort_column = "quantity" if sort_by == "sales" else sort_by
+    grouped = grouped.sort_values(sort_column, ascending=False, kind="stable").head(limit)
     return [
         {
             "name": str(row["rollName"]),
@@ -207,8 +213,10 @@ def analyze_top_rolls(
 def generate_sales_trend(
     frame: pd.DataFrame,
     time_range: str,
+    *,
+    range_end: datetime | None = None,
 ) -> list[dict[str, Any]]:
-    current = filter_by_time_range(frame, time_range)
+    current = filter_by_time_range(frame, time_range, now=range_end)
     if current.empty:
         return []
 
@@ -238,8 +246,10 @@ def generate_insights(
     frame: pd.DataFrame,
     top_rolls: list[dict[str, Any]],
     time_range: str,
+    *,
+    range_end: datetime | None = None,
 ) -> list[dict[str, str]]:
-    current = filter_by_time_range(frame, time_range)
+    current = filter_by_time_range(frame, time_range, now=range_end)
     if current.empty:
         return [
             {

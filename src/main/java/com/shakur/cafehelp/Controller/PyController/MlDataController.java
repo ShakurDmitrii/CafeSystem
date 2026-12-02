@@ -44,9 +44,9 @@ public class MlDataController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "startDate must not be after endDate");
         }
 
-        // Получаем данные и ограничиваем лимитом
+        // Сервис возвращает продажи по возрастанию даты.
         var sales = salesService.getSalesForML(startDate, endDate);
-        return sales.stream().limit(limit).collect(java.util.stream.Collectors.toList());
+        return List.copyOf(sales.subList(Math.max(0, sales.size() - limit), sales.size()));
     }
 
     /**

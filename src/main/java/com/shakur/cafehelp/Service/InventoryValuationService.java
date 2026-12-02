@@ -1,5 +1,6 @@
 package com.shakur.cafehelp.Service;
 
+import com.shakur.cafehelp.config.BusinessTimeProvider;
 import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.Table;
@@ -57,10 +58,12 @@ public class InventoryValuationService {
 
     private final DSLContext dsl;
     private final WareHouseService wareHouseService;
+    private final BusinessTimeProvider businessTime;
 
-    public InventoryValuationService(DSLContext dsl, WareHouseService wareHouseService) {
+    public InventoryValuationService(DSLContext dsl, WareHouseService wareHouseService, BusinessTimeProvider businessTime) {
         this.dsl = dsl;
         this.wareHouseService = wareHouseService;
+        this.businessTime = businessTime;
     }
 
     @Transactional
@@ -433,7 +436,7 @@ public class InventoryValuationService {
             String reason,
             String createdBy
     ) {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = businessTime.now();
         dsl.insertInto(STOCK_MOVEMENTS)
                 .columns(
                         MOVEMENT_DATE, MOVEMENT_DOCUMENT_ID, MOVEMENT_WAREHOUSE_ID, MOVEMENT_PRODUCT_ID,
@@ -611,7 +614,7 @@ public class InventoryValuationService {
             Integer sourceId,
             String createdBy
     ) {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = businessTime.now();
         dsl.insertInto(STOCK_MOVEMENTS)
                 .columns(
                         MOVEMENT_DATE, MOVEMENT_DOCUMENT_ID, MOVEMENT_WAREHOUSE_ID, MOVEMENT_PRODUCT_ID,

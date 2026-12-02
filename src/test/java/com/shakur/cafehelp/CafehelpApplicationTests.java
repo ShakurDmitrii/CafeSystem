@@ -3,6 +3,8 @@ package com.shakur.cafehelp;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.shakur.cafehelp.DTO.InventoryShiftReportActualRowDTO;
+import com.shakur.cafehelp.DTO.InventoryShiftReportApplyRequestDTO;
 import com.shakur.cafehelp.DTO.InventoryShiftReportDTO;
 import com.shakur.cafehelp.DTO.InventoryShiftReportRowDTO;
 import com.shakur.cafehelp.DTO.ClientDTO;
@@ -83,6 +85,7 @@ import java.math.BigDecimal;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -332,6 +335,17 @@ class CafehelpApplicationTests {
         assertThat(payrollService.reversePayment(partial.paymentId(), reversalRequest, "payroll-owner").paymentId())
                 .isEqualTo(reversal.paymentId());
 
+        var summaries = payrollService.getSummaries();
+        assertThat(summaries).anySatisfy(summary -> {
+            assertThat(summary.personId()).isEqualTo(employeeId);
+            assertThat(summary.paidAmount()).isEqualByComparingTo("3500.00");
+            assertThat(summary.balance()).isEqualByComparingTo("2000.00");
+            assertThat(summary.lastPaidAt()).isEqualTo(full.createdAt());
+        }).anySatisfy(summary -> {
+            assertThat(summary.personId()).isEqualTo(ownerPersonId);
+            assertThat(summary.accruedShifts()).isZero();
+            assertThat(summary.lastPaidAt()).isNull();
+        });
         var history = payrollService.getPaymentHistory(employeeId, 0, 20);
         assertThat(history.totalElements()).isEqualTo(3);
         assertThat(history.items()).extracting(item -> item.entryType())
@@ -1470,7 +1484,7 @@ class CafehelpApplicationTests {
 
     @Test
     @ExtendWith(OutputCaptureExtension.class)
-    void insufficientStockDoesNotBlockPaidOrderAndIsReportedAsShortage(CapturedOutput output) {
+    void insufficientStockIsLoggedAsShortageAndReportUsesActualWriteOff(CapturedOutput output) {
         OrderFixture fixture = createOrderFixture(2.0, 5.0);
         OrderDTO request = orderRequest(fixture.shiftId(), fixture.dishId(), true);
 
@@ -1495,11 +1509,10 @@ class CafehelpApplicationTests {
                 .findFirst()
                 .orElseThrow();
 
-        assertThat(productRow.getSoldQty()).isEqualTo(5.0);
-        assertThat(productRow.getExpectedQty()).isEqualTo(-3.0);
+        assertThat(productRow.getSoldQty()).isEqualTo(2.0);
+        assertThat(productRow.getExpectedQty()).isZero();
         assertThat(productRow.getSystemQty()).isZero();
-        assertThat(productRow.getShortageQty()).isEqualTo(3.0);
-        assertThat(productRow.getShortageFlag()).isTrue();
+        assertThat(report.getSales()).singleElement().satisfies(item -> assertThat(item.getQty()).isEqualTo(1));
     }
 
     @Test
@@ -1519,7 +1532,7 @@ class CafehelpApplicationTests {
     }
 
     @Test
-    void paymentConsumesAvailableStockOnlyOnceAndKeepsShortageVisible() {
+    void paymentWritesOffOnlyOnceEvenAfterRecipeChanges() {
         OrderFixture fixture = createOrderFixture(2.0, 5.0);
         OrderDTO created = orderService.createOrder(
                 orderRequest(fixture.shiftId(), fixture.dishId(), false)
@@ -1537,6 +1550,13 @@ class CafehelpApplicationTests {
         assertThat(wareHouseService.getAvailableQuantity(fixture.warehouseId(), fixture.productId()))
                 .isZero();
 
+        dsl.execute("UPDATE sales.techproduct SET weight = 100 WHERE productid = ?", fixture.productId());
+        int otherWarehouse = returningId(
+                "INSERT INTO sales.warehouse (warehousename, is_main) VALUES ('Other warehouse', false) RETURNING warehouseid"
+        );
+        dsl.execute("INSERT INTO sales.productwarehouse (warehouseid, productid, quantity) VALUES (?, ?, 8)",
+                otherWarehouse, fixture.productId());
+
         InventoryShiftReportRowDTO productRow = inventoryShiftReportService
                 .getReport(fixture.warehouseId(), fixture.shiftId())
                 .getRows()
@@ -1545,8 +1565,42 @@ class CafehelpApplicationTests {
                 .findFirst()
                 .orElseThrow();
 
-        assertThat(productRow.getShortageQty()).isEqualTo(3.0);
-        assertThat(productRow.getShortageFlag()).isTrue();
+        assertThat(productRow.getSoldQty()).isEqualTo(2.0);
+        assertThat(productRow.getExpectedQty()).isZero();
+        InventoryShiftReportDTO otherReport = inventoryShiftReportService.getReport(otherWarehouse, fixture.shiftId());
+        assertThat(otherReport.getRows()).singleElement().satisfies(row -> {
+            assertThat(row.getSoldQty()).isZero();
+            assertThat(row.getExpectedQty()).isEqualTo(8.0);
+        });
+    }
+
+    @Test
+    void applyingPartialCountSavesAllRowsAndChangesOnlyCountedStock() {
+        OrderFixture fixture = createOrderFixture(5.0, 1.0);
+        int omittedProduct = returningId(
+                """
+                INSERT INTO sales.product (productname, productprice, waste, isfavourite, unit, base_unit, unit_factor)
+                VALUES ('Uncounted product', 10, 0, false, 'g', 'g', 1)
+                RETURNING productid
+                """
+        );
+        dsl.execute("INSERT INTO sales.productwarehouse (warehouseid, productid, quantity) VALUES (?, ?, 8)",
+                fixture.warehouseId(), omittedProduct);
+        var row = new InventoryShiftReportActualRowDTO();
+        row.setProductId(fixture.productId());
+        row.setActualQty(3.0);
+        var request = new InventoryShiftReportApplyRequestDTO();
+        request.setShiftId(fixture.shiftId());
+        request.setRows(List.of(row));
+
+        var report = inventoryShiftReportService.applyActualBalances(fixture.warehouseId(), request);
+
+        assertThat(report.getRows()).hasSize(2).anySatisfy(savedRow -> {
+            assertThat(savedRow.getProductId()).isEqualTo(omittedProduct);
+            assertThat(savedRow.getActualQty()).isEqualTo(8.0);
+        });
+        assertThat(wareHouseService.getAvailableQuantity(fixture.warehouseId(), fixture.productId())).isEqualTo(3.0);
+        assertThat(wareHouseService.getAvailableQuantity(fixture.warehouseId(), omittedProduct)).isEqualTo(8.0);
     }
 
     @Test
@@ -2356,6 +2410,48 @@ class CafehelpApplicationTests {
     }
 
     @Test
+    void backdatedReceiptKeepsCurrentSupplierPriceAndInsertsClosedHistory() {
+        InventoryFixture fixture = createInventoryFixture(0.0, false);
+        int supplierId = returningId(
+                "INSERT INTO sales.supplier (suppliername, communication) VALUES ('Supplier', '') RETURNING supplierid"
+        );
+        dsl.execute("INSERT INTO sales.product_supplier (product_id, supplier_id) VALUES (?, ?)",
+                fixture.productId(), supplierId);
+        LocalDateTime earlier = LocalDateTime.of(2026, 8, 1, 0, 0);
+        LocalDateTime later = earlier.plusDays(2);
+        var request = new MovementRequestDTO();
+        request.setDocType("receipt");
+        request.setToWarehouseId(fixture.firstWarehouseId());
+        request.setProductId(fixture.productId());
+        request.setSupplierId(supplierId);
+        request.setQuantity(1.0);
+        request.setDocDate(later);
+        request.setUnitPrice(120.0);
+        movementService.createMovement(request);
+        request.setDocDate(earlier);
+        request.setUnitPrice(75.0);
+        movementService.createMovement(request);
+
+        var prices = dsl.fetch("""
+                SELECT price, valid_from, valid_to FROM sales.supplier_price_history
+                WHERE product_id = ? AND supplier_id = ? ORDER BY valid_from
+                """, fixture.productId(), supplierId);
+        assertThat(prices).hasSize(2);
+        assertThat(prices.get(0).get("valid_from", LocalDateTime.class)).isEqualTo(earlier);
+        assertThat(prices.get(0).get("valid_to", LocalDateTime.class)).isEqualTo(later);
+        assertThat(prices.get(1).get("valid_to")).isNull();
+        var offer = dsl.fetchOne("SELECT default_price, last_price_at FROM sales.product_supplier WHERE product_id = ? AND supplier_id = ?",
+                fixture.productId(), supplierId);
+        assertThat(offer.get("default_price", BigDecimal.class)).isEqualByComparingTo("120.0");
+        assertThat(offer.get("last_price_at", LocalDateTime.class)).isEqualTo(later);
+
+        request.setDocDate(null);
+        LocalDateTime before = businessTime.now();
+        var current = movementService.createMovement(request);
+        assertThat(current.getDocDate()).isBetween(before, businessTime.now());
+    }
+
+    @Test
     void oppositeTransfersUseStableLockOrderAndPreserveTotalStock() throws Exception {
         InventoryFixture fixture = createInventoryFixture(10.0, true);
         dsl.execute(
@@ -2512,12 +2608,15 @@ class CafehelpApplicationTests {
                 productId,
                 stockQty
         );
+        LocalDateTime start = businessTime.now().minusMinutes(1);
         Integer shiftId = returningId(
                 """
                 INSERT INTO sales.shift (data, starttime)
-                VALUES (current_date, localtime - interval '1 minute')
+                VALUES (?, ?)
                 RETURNING id
-                """
+                """,
+                start.toLocalDate(),
+                start.toLocalTime()
         );
         shiftInventorySnapshotService.captureSnapshotForShift(shiftId);
 
