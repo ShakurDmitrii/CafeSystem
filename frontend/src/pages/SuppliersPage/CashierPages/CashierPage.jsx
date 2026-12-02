@@ -120,6 +120,7 @@ export default function CashierPage() {
     // Заказ, который сейчас редактируется в конструкторе (null — создаём новый).
     const [editingOrder, setEditingOrder] = useState(null);
     const [editBusy, setEditBusy] = useState(false);
+    const [creatingOrder, setCreatingOrder] = useState(false);
     const skipPhoneSyncRef = useRef(false);
     const [deliveryCost, setDeliveryCost] = useState(0);
     const [discountAmount, setDiscountAmount] = useState(0);
@@ -779,6 +780,8 @@ export default function CashierPage() {
     };
 
     const createOrder = async (cashReceived = null) => {
+        if (creatingOrder) return;
+
         if (currentOrderItems.length === 0 || !currentShift) {
             alert("Добавьте позиции в заказ!");
             return;
@@ -819,6 +822,7 @@ export default function CashierPage() {
             return;
         }
 
+        setCreatingOrder(true);
         try {
             let debtPayment = null;
             if (isDebt && debtPaymentDate) {
@@ -885,6 +889,8 @@ export default function CashierPage() {
         } catch (e) {
             console.error("Ошибка создания заказа:", e);
             throw e;
+        } finally {
+            setCreatingOrder(false);
         }
     };
 
@@ -1683,6 +1689,7 @@ export default function CashierPage() {
                         onReadyTimeChange={setReadyTime}
                         editingOrderId={editingOrder?.orderId ?? null}
                         editBusy={editBusy}
+                        creatingOrder={creatingOrder}
                         onSaveEdit={saveEditedOrder}
                         onCancelEdit={resetComposer}
                         personCount={personCount}
