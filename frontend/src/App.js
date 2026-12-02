@@ -55,7 +55,8 @@ function AppLayout({ auth, setAuth }) {
                     <Route path="/suppliers" element={<ProtectedRoute auth={auth} roles={["OWNER"]} element={<SuppliersPage />} />} />
                     <Route path="/clients" element={<ProtectedRoute auth={auth} roles={["WORKER", "OWNER"]} element={<ClientsPage />} />} />
                     <Route path="/suppliers/:id" element={<ProtectedRoute auth={auth} roles={["OWNER"]} element={<SupplierProductPage />} />} />
-                    <Route path="/consigment" element={<ProtectedRoute auth={auth} roles={["OWNER"]} element={<ConsignmentNotePage />} />} />
+                    <Route path="/consignment-notes" element={<ProtectedRoute auth={auth} roles={["OWNER"]} element={<ConsignmentNotePage />} />} />
+                    <Route path="/consigment" element={<Navigate to="/consignment-notes" replace />} />
                     <Route path="/cashier" element={<ProtectedRoute auth={auth} roles={["WORKER", "OWNER"]} element={<CashierPage />} />} />
                     <Route path="/person" element={<ProtectedRoute auth={auth} roles={["OWNER"]} element={<PersonPage />} />} />
                     <Route path="/dish" element={<ProtectedRoute auth={auth} roles={["WORKER", "OWNER"]} element={<DishPage />} />} />
