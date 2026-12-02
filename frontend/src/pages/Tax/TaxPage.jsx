@@ -78,9 +78,17 @@ function formatDateTime(value) {
     return Number.isNaN(date.getTime()) ? String(value) : dateTimeFormatter.format(date);
 }
 
+function parseLocalDateOnly(value) {
+    if (typeof value !== "string") return null;
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+    if (!match) return null;
+    const localDate = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    return Number.isNaN(localDate.getTime()) ? null : localDate;
+}
+
 function dateTone(value) {
     if (!value) return styles.dateOld;
-    const date = new Date(value);
+    const date = parseLocalDateOnly(value) ?? new Date(value);
     if (Number.isNaN(date.getTime())) return styles.dateOld;
     const today = new Date();
     const day = new Date(date.getFullYear(), date.getMonth(), date.getDate());
@@ -94,6 +102,8 @@ function dateTone(value) {
 
 function dateBadge(value) {
     if (!value) return { date: "—", time: "" };
+    const localDate = parseLocalDateOnly(value);
+    if (localDate) return { date: dateFormatter.format(localDate), time: "" };
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return { date: String(value), time: "" };
     return { date: dateFormatter.format(date), time: timeFormatter.format(date) };
@@ -395,7 +405,7 @@ export default function TaxPage() {
         setModalLoading(false);
     }, []);
 
-    const sendOne = async (orderIdValue) => {
+    const sendOne = async (orderIdValue, { receiptDate } = {}) => {
         const id = Number(orderIdValue || 0);
         if (!Number.isInteger(id) || id <= 0) {
             setError("Введите корректный ID заказа");
@@ -403,7 +413,7 @@ export default function TaxPage() {
         }
         setManualOrderId(String(id));
         const payload = { orderId: id, forcePending: true };
-        if (manualReceiptDate) payload.receiptDate = manualReceiptDate;
+        if (receiptDate) payload.receiptDate = receiptDate;
         const result = await runAction("send_one", API_SEND_ONE, payload);
         if (result) await openReceipt(id);
     };
@@ -522,7 +532,7 @@ export default function TaxPage() {
                             type="button"
                             className={styles.primaryBtn}
                             disabled={busy || !dispatchReady}
-                            onClick={() => sendOne(manualOrderId)}
+                            onClick={() => sendOne(manualOrderId, { receiptDate: manualReceiptDate })}
                         >
                             {runningAction === "send_one" ? "Отправка…" : "Отправить чек"}
                         </button>
