@@ -85,12 +85,6 @@ export default function OrderCard({
         && order.items.some((item) => item?.dishName || item?.name || item?.title);
     const [items, setItems] = useState(() => (Array.isArray(order.items) ? order.items : []));
     const [itemsLoaded, setItemsLoaded] = useState(hasInlineItems);
-    const [secondsPassed, setSecondsPassed] = useState(0);
-    const [delayMinutes, setDelayMinutes] = useState(Number(order.timeDelay || 0));
-    const [busyAction, setBusyAction] = useState("");
-    const [message, setMessage] = useState(null);
-    const previousDelayRef = useRef(Number(order.timeDelay || 0));
-
     const isIssued = Boolean(order.date_issue || order.dateIssue);
     const isReady = Boolean(order.status);
     const isPaid = order.paid === true;
@@ -104,6 +98,13 @@ export default function OrderCard({
         }),
         [order.createdAt, order.created_at]
     );
+    const [secondsPassed, setSecondsPassed] = useState(() => (
+        isReady ? 0 : Math.max(0, Math.floor((Date.now() - startedAt) / 1000))
+    ));
+    const [delayMinutes, setDelayMinutes] = useState(Number(order.timeDelay || 0));
+    const [busyAction, setBusyAction] = useState("");
+    const [message, setMessage] = useState(null);
+    const previousDelayRef = useRef(Number(order.timeDelay || 0));
     const readyAtTimestamp = useMemo(() => parseBusinessDateTime(order.readyAt), [order.readyAt]);
     // Сколько секунд от создания до момента «должен быть готов».
     const planSeconds = readyAtTimestamp != null
@@ -151,7 +152,7 @@ export default function OrderCard({
     useEffect(() => {
         if (isReady || !planSeconds) return;
         const nextDelay = Math.max(0, Math.floor((secondsPassed - planSeconds) / 60));
-        if (nextDelay === previousDelayRef.current) return;
+        if (nextDelay <= previousDelayRef.current) return;
         previousDelayRef.current = nextDelay;
         setDelayMinutes(nextDelay);
         saveDelay(order.orderId, nextDelay);

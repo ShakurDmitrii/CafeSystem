@@ -104,13 +104,12 @@ function App() {
                 const res = await fetch(`${API_BASE_URL}/api/auth/me`, {
                     headers: { Authorization: `Bearer ${auth.accessToken}` }
                 });
-                if (!res.ok) {
+                if (res.status === 401 || res.status === 403) {
                     clearAuth();
                     setAuth(null);
                 }
             } catch {
-                clearAuth();
-                setAuth(null);
+                // Не сбрасываем сессию при сетевой ошибке
             }
         };
         verifyAuth();

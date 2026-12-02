@@ -1,5 +1,6 @@
 // src/pages/MlPanel/api.js
 import { API_BASE_URL } from '../../auth';
+import { parseJsonSafe } from '../../utils/apiError';
 
 const API_BASE = `${API_BASE_URL}/api/ml`;
 const ANALYTICS_BASE = `${API_BASE_URL}/api/analytics`;
@@ -178,9 +179,13 @@ export const ApiClient = {
                 })
             });
 
-            const data = await response.json();
-            if (!response.ok || data.status === 'failed') {
-                throw new Error(data.errorMessage || `HTTP ${response.status}`);
+            const raw = await response.text();
+            const data = parseJsonSafe(raw);
+            if (!response.ok || data?.status === 'failed') {
+                throw new Error(data?.errorMessage || data?.message || `HTTP ${response.status}`);
+            }
+            if (!data) {
+                throw new Error('Сервер вернул некорректный JSON');
             }
             return data;
         } catch (error) {
@@ -203,9 +208,13 @@ export const ApiClient = {
                 body: JSON.stringify(dish)
             });
 
-            const data = await response.json();
-            if (!response.ok || data.status === 'failed') {
-                throw new Error(data.errorMessage || `HTTP ${response.status}`);
+            const raw = await response.text();
+            const data = parseJsonSafe(raw);
+            if (!response.ok || data?.status === 'failed') {
+                throw new Error(data?.errorMessage || data?.message || `HTTP ${response.status}`);
+            }
+            if (!data) {
+                throw new Error('Сервер вернул некорректный JSON');
             }
             return data;
         } catch (error) {

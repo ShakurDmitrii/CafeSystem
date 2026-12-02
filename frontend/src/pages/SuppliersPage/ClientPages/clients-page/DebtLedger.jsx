@@ -12,6 +12,7 @@ export default function DebtLedger({
     const [amounts, setAmounts] = useState({});
     const [paymentTypes, setPaymentTypes] = useState({});
     const [busyOrderId, setBusyOrderId] = useState(null);
+    const [busyPayAllClientId, setBusyPayAllClientId] = useState(null);
 
     return (
         <section className={styles.ledgerPanel}>
@@ -55,16 +56,26 @@ export default function DebtLedger({
                                         <button
                                             className={styles.dangerButton}
                                             type="button"
-                                            onClick={() => onPayAll(client.clientId)}
+                                            disabled={busyPayAllClientId !== null || busyOrderId !== null}
+                                            onClick={async () => {
+                                                setBusyPayAllClientId(client.clientId);
+                                                try {
+                                                    await onPayAll(client.clientId);
+                                                } finally {
+                                                    setBusyPayAllClientId(null);
+                                                }
+                                            }}
                                         >
-                                            Закрыть весь долг
+                                            {busyPayAllClientId === client.clientId ? "Закрываем…" : "Закрыть весь долг"}
                                         </button>
                                     </div>
                                 </header>
 
                                 {orders.length > 0 && (
                                     <div className={styles.debtOrders}>
-                                        {orders.map((order) => (
+                                        {orders.map((order) => {
+                                            const remainingDebt = order.debtRemainingAmount ?? order.amount;
+                                            return (
                                             <div key={order.orderId} className={styles.debtOrder}>
                                                 <div className={styles.orderCode}>
                                                     <span>Заказ</span>
@@ -79,7 +90,7 @@ export default function DebtLedger({
                                                     )}
                                                 </div>
                                                 <strong className={styles.debtOrderAmount}>
-                                                    {formatMoney(order.amount)}
+                                                    {formatMoney(remainingDebt)}
                                                 </strong>
                                                 <div className={styles.debtPaymentControls}>
                                                     <label>
@@ -88,9 +99,9 @@ export default function DebtLedger({
                                                             type="number"
                                                             min="0.01"
                                                             step="0.01"
-                                                            max={Number(order.amount) || undefined}
+                                                            max={Number(remainingDebt) || undefined}
                                                             value={amounts[order.orderId] ?? ""}
-                                                            placeholder={String(Number(order.amount) || "")}
+                                                            placeholder={String(Number(remainingDebt) || "")}
                                                             onChange={(event) => setAmounts((current) => ({
                                                                 ...current,
                                                                 [order.orderId]: event.target.value
@@ -114,7 +125,7 @@ export default function DebtLedger({
                                                         type="button"
                                                         onClick={() => setAmounts((current) => ({
                                                             ...current,
-                                                            [order.orderId]: String(Number(order.amount) || "")
+                                                            [order.orderId]: String(Number(remainingDebt) || "")
                                                         }))}
                                                     >
                                                         Вся сумма
@@ -122,16 +133,25 @@ export default function DebtLedger({
                                                     <button
                                                         className={styles.secondaryButton}
                                                         type="button"
-                                                        disabled={busyOrderId !== null}
+                                                        disabled={busyOrderId !== null || busyPayAllClientId !== null}
                                                         onClick={async () => {
                                                             setBusyOrderId(order.orderId);
                                                             try {
-                                                                await onPayOrder(
+                                                                const rawAmount = String(amounts[order.orderId] ?? "").trim();
+                                                                const paymentAmount = rawAmount === "" ? remainingDebt : rawAmount;
+                                                                const ok = await onPayOrder(
                                                                     order.orderId,
                                                                     client.clientId,
-                                                                    amounts[order.orderId] || order.amount,
+                                                                    paymentAmount,
                                                                     paymentTypes[order.orderId] || "cash"
                                                                 );
+                                                                if (ok !== false) {
+                                                                    setAmounts((current) => {
+                                                                        const next = { ...current };
+                                                                        delete next[order.orderId];
+                                                                        return next;
+                                                                    });
+                                                                }
                                                             } finally {
                                                                 setBusyOrderId(null);
                                                             }
@@ -141,7 +161,8 @@ export default function DebtLedger({
                                                     </button>
                                                 </div>
                                             </div>
-                                        ))}
+                                            );
+                                        })}
                                     </div>
                                 )}
                             </article>

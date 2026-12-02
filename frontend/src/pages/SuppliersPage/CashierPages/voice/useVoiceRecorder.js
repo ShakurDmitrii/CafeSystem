@@ -33,12 +33,14 @@ function describeMediaError(error) {
  * Запись фразы через MediaRecorder: start() включает микрофон, stop() возвращает Blob,
  * cancel() выбрасывает запись. Дорожка микрофона освобождается после каждой записи.
  */
-export function useVoiceRecorder() {
+export function useVoiceRecorder({ onAutoStop } = {}) {
     const [isRecording, setIsRecording] = useState(false);
     const recorderRef = useRef(null);
     const chunksRef = useRef([]);
     const timerRef = useRef(null);
     const stopResolverRef = useRef(null);
+    const onAutoStopRef = useRef(onAutoStop);
+    onAutoStopRef.current = onAutoStop;
 
     const releaseStream = useCallback(() => {
         const recorder = recorderRef.current;
@@ -63,12 +65,14 @@ export function useVoiceRecorder() {
 
     const cancel = useCallback(() => {
         const recorder = recorderRef.current;
+        const resolve = stopResolverRef.current;
         stopResolverRef.current = null;
-        if (recorder && recorder.state !== "inactive") {
+        if (recorder) {
             recorder.ondataavailable = null;
             recorder.onstop = null;
-            recorder.stop();
+            if (recorder.state !== "inactive") recorder.stop();
         }
+        resolve?.(null);
         chunksRef.current = [];
         releaseStream();
         setIsRecording(false);
@@ -108,20 +112,13 @@ export function useVoiceRecorder() {
         timerRef.current = window.setTimeout(() => {
             // Защита от забытого микрофона: длинная запись останавливается сама.
             if (recorderRef.current === recorder && recorder.state === "recording") {
-                stop();
+                if (onAutoStopRef.current) onAutoStopRef.current(stop);
+                else stop();
             }
         }, MAX_RECORDING_MS);
     }, [releaseStream, stop]);
 
-    useEffect(() => () => {
-        const recorder = recorderRef.current;
-        if (recorder && recorder.state !== "inactive") {
-            recorder.ondataavailable = null;
-            recorder.onstop = null;
-            recorder.stop();
-        }
-        releaseStream();
-    }, [releaseStream]);
+    useEffect(() => cancel, [cancel]);
 
     return { isRecording, start, stop, cancel };
 }

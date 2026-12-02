@@ -103,6 +103,7 @@ export default function OrderComposer({
     readyTime,
     editingOrderId = null,
     editBusy = false,
+    creatingOrder = false,
     personCount,
     consumables,
     consumablesLoading,
@@ -533,6 +534,7 @@ export default function OrderComposer({
                     items.length === 0 ||
                     isLoading ||
                     editBusy ||
+                    creatingOrder ||
                     consumablesLoading ||
                     paymentMissing ||
                     (requiresContactDetails && (!effectivePhone || !effectiveAddress))
@@ -540,7 +542,7 @@ export default function OrderComposer({
             >
                 {isEditing
                     ? (editBusy ? "Сохраняем…" : `Сохранить изменения #${editingOrderId}`)
-                    : "Отправить заказ на кухню"}
+                    : (creatingOrder ? "Отправляем…" : "Отправить заказ на кухню")}
             </button>
             {items.length > 0 && paymentMissing && !isEditing && (
                 <p className={styles.composerHint}>Выберите способ оплаты, чтобы отправить заказ.</p>

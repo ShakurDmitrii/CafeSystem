@@ -92,6 +92,8 @@ const expandOrderItemsForApi = (items = []) => {
 
 export default function CashierPage() {
     const loadOrdersRef = useRef(null);
+    const loadOrdersControllerRef = useRef(null);
+    const loadOrdersSeqRef = useRef(0);
     const [orders, setOrders] = useState([]);
     const [currentOrderItems, setCurrentOrderItems] = useState([]);
     const [personCount, setPersonCount] = useState(1);
@@ -101,6 +103,7 @@ export default function CashierPage() {
     const [shiftOpen, setShiftOpen] = useState(false);
     const [currentShift, setCurrentShift] = useState(null);
     const [isLoading, setIsLoading] = useState(true);
+    const [closingShift, setClosingShift] = useState(false);
 
     const [persons, setPersons] = useState([]);
     const [selectedShiftPersons, setSelectedShiftPersons] = useState([]);
@@ -120,6 +123,7 @@ export default function CashierPage() {
     // Заказ, который сейчас редактируется в конструкторе (null — создаём новый).
     const [editingOrder, setEditingOrder] = useState(null);
     const [editBusy, setEditBusy] = useState(false);
+    const [creatingOrder, setCreatingOrder] = useState(false);
     const skipPhoneSyncRef = useRef(false);
     const [deliveryCost, setDeliveryCost] = useState(0);
     const [discountAmount, setDiscountAmount] = useState(0);
@@ -137,6 +141,7 @@ export default function CashierPage() {
     const [showClientPickerModal, setShowClientPickerModal] = useState(false);
     const [clientPickerSearch, setClientPickerSearch] = useState("");
     const [newClient, setNewClient] = useState({ fullName: "", number: "" });
+    const [creatingClient, setCreatingClient] = useState(false);
 
     const [debtPaymentDate, setDebtPaymentDate] = useState("");
     const [showDatePicker, setShowDatePicker] = useState(false);
@@ -159,11 +164,12 @@ export default function CashierPage() {
     useEffect(() => {
         if (orderItemsForPreview.length === 0) {
             setOrderConsumables([]);
+            setConsumablesLoading(false);
             return undefined;
         }
+        setConsumablesLoading(true);
         const controller = new AbortController();
         const timer = window.setTimeout(async () => {
-            setConsumablesLoading(true);
             try {
                 const response = await fetch(API_CONSUMABLES_PREVIEW, {
                     method: "POST",
@@ -301,8 +307,7 @@ export default function CashierPage() {
         // Устанавливаем минимальную дату как сегодня
         const today = new Date();
         today.setDate(today.getDate() + 1);
-        const tomorrow = today.toISOString().split('T')[0];
-        setDebtPaymentDate(tomorrow);
+        setDebtPaymentDate(toDateInputValue(today));
     }, []);
 
     // Сохраняем состояние смены в localStorage при изменении
@@ -437,14 +442,22 @@ export default function CashierPage() {
     const loadOrdersForShift = async (shiftId) => {
         if (!shiftId) return;
 
+        loadOrdersControllerRef.current?.abort();
+        const controller = new AbortController();
+        loadOrdersControllerRef.current = controller;
+        const requestId = ++loadOrdersSeqRef.current;
+
         try {
-            const response = await fetch(API_ORDERS);
+            const response = await fetch(API_ORDERS, { signal: controller.signal });
+            if (!response.ok) {
+                throw new Error(`Не удалось загрузить заказы: ${describeHttpStatus(response.status)}`);
+            }
             const allOrders = await response.json();
+            if (controller.signal.aborted || requestId !== loadOrdersSeqRef.current) return;
 
             if (Array.isArray(allOrders)) {
                 // Фильтруем заказы по shiftId
                 const filtered = allOrders.filter(o => o.shiftId === shiftId);
-                console.log("Загружено заказов для смены", shiftId, ":", filtered.length);
 
                 // Сортируем заказы: сначала неготовые, потом готовые, затем выданные
                 const sortedOrders = filtered.sort((a, b) => {
@@ -478,6 +491,7 @@ export default function CashierPage() {
                 localStorage.setItem(`orders_shift_${shiftId}`, JSON.stringify(sortedOrders));
             }
         } catch (e) {
+            if (e?.name === "AbortError" || requestId !== loadOrdersSeqRef.current) return;
             console.error("Ошибка загрузки заказов", e);
 
             // Пробуем восстановить из localStorage
@@ -516,6 +530,7 @@ export default function CashierPage() {
             return () => {
                 clearInterval(interval);
                 window.removeEventListener('focus', handleFocus);
+                loadOrdersControllerRef.current?.abort();
             };
         }
     }, [shiftOpen, currentShift]);
@@ -532,7 +547,7 @@ export default function CashierPage() {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-                data: new Date().toISOString().slice(0, 10),
+                data: toDateInputValue(),
                 startTime: new Date().toTimeString().slice(0, 8),
                 endTime: null,
                 income: 0,
@@ -576,9 +591,6 @@ export default function CashierPage() {
 
         // Загружаем заказы для смены
         loadOrdersForShift(shift.shiftId)
-            .then(() => {
-                console.log("Смена успешно открыта");
-            })
             .catch(e => {
                 console.error("Ошибка открытия смены:", e);
                 alert(`Смена открыта, но заказы не загрузились: ${e.message || "неизвестная ошибка"}`);
@@ -599,9 +611,9 @@ export default function CashierPage() {
     };
 
     const finalizeCloseShift = () => {
-        if (!currentShift) return;
+        if (!currentShift || closingShift) return;
 
-        setIsLoading(true);
+        setClosingShift(true);
 
         const expenses = Number(currentShift.expenses || 0);
         fetch(`${API_SHIFTS}/${currentShift.shiftId}/close?expenses=${encodeURIComponent(expenses)}`, {
@@ -640,7 +652,7 @@ export default function CashierPage() {
                 console.error("Ошибка закрытия смены:", e);
                 alert(e.message || "Не удалось закрыть смену");
             })
-            .finally(() => setIsLoading(false));
+            .finally(() => setClosingShift(false));
     };
 
     const printZReport = async () => {
@@ -779,6 +791,8 @@ export default function CashierPage() {
     };
 
     const createOrder = async (cashReceived = null) => {
+        if (creatingOrder) return;
+
         if (currentOrderItems.length === 0 || !currentShift) {
             alert("Добавьте позиции в заказ!");
             return;
@@ -819,6 +833,7 @@ export default function CashierPage() {
             return;
         }
 
+        setCreatingOrder(true);
         try {
             let debtPayment = null;
             if (isDebt && debtPaymentDate) {
@@ -828,7 +843,7 @@ export default function CashierPage() {
             const orderPayload = {
                 clientId: selectedClient?.clientId ?? null,
                 shiftId: currentShift.shiftId,
-                date: new Date().toISOString().slice(0, 10),
+                date: toDateInputValue(),
                 amount: total,
                 discountAmount: appliedDiscount,
                 status: false,
@@ -836,6 +851,7 @@ export default function CashierPage() {
                 readyAt: readiness.readyAt,
                 duty: isDebt,
                 type: orderType,
+                deliveryCost: orderType ? Number(deliveryCost || 0) : 0,
                 deliveryPhone: requiresContactDetails ? effectivePhone : null,
                 deliveryAddress: requiresContactDetails ? effectiveAddress : null,
                 paymentType,
@@ -847,8 +863,6 @@ export default function CashierPage() {
                 consumables: orderConsumables
             };
 
-            console.log("Отправляем заказ на сервер:", orderPayload);
-
             const orderResponse = await fetch(API_ORDERS, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -859,7 +873,6 @@ export default function CashierPage() {
             if (!orderResponse.ok) {
                 throw new Error(order?.message || order?.error || `Ошибка создания заказа: ${describeHttpStatus(orderResponse.status)}`);
             }
-            console.log("Создан заказ с orderId:", order.orderId);
             order.paymentType = paymentType;
             order.paid = paymentType !== "unpaid";
             order.cashReceived = order.cashReceived ?? cashReceived;
@@ -885,6 +898,8 @@ export default function CashierPage() {
         } catch (e) {
             console.error("Ошибка создания заказа:", e);
             throw e;
+        } finally {
+            setCreatingOrder(false);
         }
     };
 
@@ -913,7 +928,7 @@ export default function CashierPage() {
         // Сбрасываем дату погашения долга на завтра
         const tomorrow = new Date();
         tomorrow.setDate(tomorrow.getDate() + 1);
-        setDebtPaymentDate(tomorrow.toISOString().split('T')[0]);
+        setDebtPaymentDate(toDateInputValue(tomorrow));
     }
 
     // Время готовности для запроса: либо минуты, либо конкретный момент.
@@ -1069,11 +1084,13 @@ export default function CashierPage() {
     };
 
     const createNewClient = () => {
+        if (creatingClient) return;
         if (!newClient.fullName.trim()) {
             alert("Введите ФИО клиента");
             return;
         }
 
+        setCreatingClient(true);
         fetch(API_CLIENTS, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -1097,7 +1114,8 @@ export default function CashierPage() {
             .catch(e => {
                 console.error("Ошибка создания клиента:", e);
                 alert(e.message || "Не удалось создать гостя");
-            });
+            })
+            .finally(() => setCreatingClient(false));
     };
 
     const handleDebtCheckboxChange = (e) => {
@@ -1216,8 +1234,8 @@ export default function CashierPage() {
                 o.orderId === orderId
                     ? {
                         ...o,
-                        date_issue: body?.date_issue || body?.dateIssue || new Date().toISOString().slice(0, 10),
-                        dateIssue: body?.dateIssue || body?.date_issue || new Date().toISOString().slice(0, 10)
+                        date_issue: body?.date_issue || body?.dateIssue || toDateInputValue(),
+                        dateIssue: body?.dateIssue || body?.date_issue || toDateInputValue()
                     }
                     : o
             ));
@@ -1683,6 +1701,7 @@ export default function CashierPage() {
                         onReadyTimeChange={setReadyTime}
                         editingOrderId={editingOrder?.orderId ?? null}
                         editBusy={editBusy}
+                        creatingOrder={creatingOrder}
                         onSaveEdit={saveEditedOrder}
                         onCancelEdit={resetComposer}
                         personCount={personCount}
@@ -1884,21 +1903,27 @@ export default function CashierPage() {
                     title="Новый гость"
                     description="Карточка сразу прикрепится к текущему чеку."
                     onClose={() => {
+                        if (creatingClient) return;
                         setShowClientModal(false);
                         setNewClient({ fullName: "", number: "" });
                     }}
                     actions={(
                         <>
-                            <button className={styles.secondaryButton} type="button" onClick={() => setShowClientModal(false)}>
+                            <button
+                                className={styles.secondaryButton}
+                                type="button"
+                                onClick={() => setShowClientModal(false)}
+                                disabled={creatingClient}
+                            >
                                 Отмена
                             </button>
                             <button
                                 className={styles.primaryButton}
                                 type="button"
                                 onClick={createNewClient}
-                                disabled={!newClient.fullName.trim() || isLoading}
+                                disabled={!newClient.fullName.trim() || creatingClient}
                             >
-                                {isLoading ? "Создаём гостя…" : "Создать гостя"}
+                                {creatingClient ? "Создаём гостя…" : "Создать гостя"}
                             </button>
                         </>
                     )}
@@ -1995,15 +2020,27 @@ export default function CashierPage() {
                 <CashierModal
                     title="Инвентаризация перед закрытием"
                     description="Сверьте расчётный и фактический остаток, затем закройте смену."
-                    onClose={() => setInventoryReportOpen(false)}
+                    onClose={() => {
+                        if (!closingShift) setInventoryReportOpen(false);
+                    }}
                     extraWide
                     actions={(
                         <>
-                            <button className={styles.secondaryButton} type="button" onClick={() => setInventoryReportOpen(false)}>
+                            <button
+                                className={styles.secondaryButton}
+                                type="button"
+                                onClick={() => setInventoryReportOpen(false)}
+                                disabled={closingShift}
+                            >
                                 Продолжить смену
                             </button>
-                            <button className={styles.closeShiftButton} type="button" onClick={finalizeCloseShift} disabled={isLoading}>
-                                {isLoading ? "Закрываем смену…" : "Закрыть смену"}
+                            <button
+                                className={styles.closeShiftButton}
+                                type="button"
+                                onClick={finalizeCloseShift}
+                                disabled={closingShift}
+                            >
+                                {closingShift ? "Закрываем смену…" : "Закрыть смену"}
                             </button>
                         </>
                     )}

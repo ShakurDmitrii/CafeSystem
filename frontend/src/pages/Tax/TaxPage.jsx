@@ -78,9 +78,17 @@ function formatDateTime(value) {
     return Number.isNaN(date.getTime()) ? String(value) : dateTimeFormatter.format(date);
 }
 
+function parseLocalDateOnly(value) {
+    if (typeof value !== "string") return null;
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+    if (!match) return null;
+    const localDate = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    return Number.isNaN(localDate.getTime()) ? null : localDate;
+}
+
 function dateTone(value) {
     if (!value) return styles.dateOld;
-    const date = new Date(value);
+    const date = parseLocalDateOnly(value) ?? new Date(value);
     if (Number.isNaN(date.getTime())) return styles.dateOld;
     const today = new Date();
     const day = new Date(date.getFullYear(), date.getMonth(), date.getDate());
@@ -94,6 +102,8 @@ function dateTone(value) {
 
 function dateBadge(value) {
     if (!value) return { date: "—", time: "" };
+    const localDate = parseLocalDateOnly(value);
+    if (localDate) return { date: dateFormatter.format(localDate), time: "" };
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return { date: String(value), time: "" };
     return { date: dateFormatter.format(date), time: timeFormatter.format(date) };
@@ -280,6 +290,7 @@ export default function TaxPage() {
     const [manualReceiptDate, setManualReceiptDate] = useState("");
     const [selectedReceipt, setSelectedReceipt] = useState(null);
     const [modalLoading, setModalLoading] = useState(false);
+    const receiptRequestSeqRef = useRef(0);
     const [filters, setFilters] = useState({
         fromDate: "",
         toDate: "",
@@ -363,11 +374,13 @@ export default function TaxPage() {
     const openReceipt = async (orderId) => {
         const id = Number(orderId || 0);
         if (!id) return;
+        const requestId = ++receiptRequestSeqRef.current;
         setModalLoading(true);
         setSelectedReceipt({ orderId: id, order: null, outbox: [], jobs: [] });
         try {
             const response = await fetch(`${API_RECEIPT_DETAILS}?orderId=${id}`);
             const body = parseJsonSafe(await response.text()) || {};
+            if (requestId !== receiptRequestSeqRef.current) return;
             if (!response.ok) throw new Error(body?.message || `Ошибка: ${describeHttpStatus(response.status)}`);
             setSelectedReceipt({
                 orderId: id,
@@ -376,19 +389,23 @@ export default function TaxPage() {
                 jobs: Array.isArray(body?.jobs) ? body.jobs : []
             });
         } catch (receiptError) {
+            if (requestId !== receiptRequestSeqRef.current) return;
             setSelectedReceipt(null);
             setError(`Не удалось открыть чек #${id}: ${receiptError?.message || "ошибка"}`);
         } finally {
-            setModalLoading(false);
+            if (requestId === receiptRequestSeqRef.current) {
+                setModalLoading(false);
+            }
         }
     };
 
     const closeReceipt = useCallback(() => {
+        receiptRequestSeqRef.current += 1;
         setSelectedReceipt(null);
         setModalLoading(false);
     }, []);
 
-    const sendOne = async (orderIdValue) => {
+    const sendOne = async (orderIdValue, { receiptDate } = {}) => {
         const id = Number(orderIdValue || 0);
         if (!Number.isInteger(id) || id <= 0) {
             setError("Введите корректный ID заказа");
@@ -396,7 +413,7 @@ export default function TaxPage() {
         }
         setManualOrderId(String(id));
         const payload = { orderId: id, forcePending: true };
-        if (manualReceiptDate) payload.receiptDate = manualReceiptDate;
+        if (receiptDate) payload.receiptDate = receiptDate;
         const result = await runAction("send_one", API_SEND_ONE, payload);
         if (result) await openReceipt(id);
     };
@@ -515,7 +532,7 @@ export default function TaxPage() {
                             type="button"
                             className={styles.primaryBtn}
                             disabled={busy || !dispatchReady}
-                            onClick={() => sendOne(manualOrderId)}
+                            onClick={() => sendOne(manualOrderId, { receiptDate: manualReceiptDate })}
                         >
                             {runningAction === "send_one" ? "Отправка…" : "Отправить чек"}
                         </button>

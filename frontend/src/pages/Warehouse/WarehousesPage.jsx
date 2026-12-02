@@ -86,7 +86,10 @@ export default function WarehousePage() {
                     const product = productMap.get(productId) ?? {};
                     const priceKey = `${warehouseId}-${productId}`;
                     const unitFactor = getSafeUnitFactor(product.unitFactor);
-                    const storedAverageBasePrice = Number(row.averageUnitCost);
+                    const rawAverageUnitCost = row.averageUnitCost;
+                    const storedAverageBasePrice = rawAverageUnitCost == null || rawAverageUnitCost === ""
+                        ? NaN
+                        : Number(rawAverageUnitCost);
                     const averageBasePrice = Number.isFinite(storedAverageBasePrice)
                         ? storedAverageBasePrice
                         : averages[priceKey];
@@ -320,6 +323,16 @@ export default function WarehousePage() {
 
     const submitTransfer = async (event) => {
         event.preventDefault();
+        const fromWarehouseId = Number(transferForm.fromWarehouseId);
+        const toWarehouseId = Number(transferForm.toWarehouseId);
+        if (!Number.isFinite(fromWarehouseId) || fromWarehouseId <= 0 || !Number.isFinite(toWarehouseId) || toWarehouseId <= 0) {
+            setPageError("Выберите склад-отправитель и склад-получатель.");
+            return;
+        }
+        if (fromWarehouseId === toWarehouseId) {
+            setPageError("Склад-отправитель и склад-получатель должны различаться.");
+            return;
+        }
         const product = transferProducts.find(
             (row) => String(row.productId) === String(transferForm.productId)
         );
@@ -331,8 +344,8 @@ export default function WarehousePage() {
         const normalized = normalizeMovementPayload(product, quantity, Number(product.averagePrice ?? 0));
         const ok = await createMovement({
             docType: "movement",
-            fromWarehouseId: Number(transferForm.fromWarehouseId),
-            toWarehouseId: Number(transferForm.toWarehouseId),
+            fromWarehouseId,
+            toWarehouseId,
             productId: Number(product.productId),
             quantity: normalized.quantity,
             unitPrice: normalized.unitPrice,
