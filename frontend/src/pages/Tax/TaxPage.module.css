@@ -4,41 +4,6 @@
     color: var(--color-text);
 }
 
-.hero {
-    position: relative;
-    display: grid;
-    min-height: 250px;
-    grid-template-columns: minmax(0, 1fr) minmax(320px, 430px);
-    align-items: end;
-    gap: 42px;
-    overflow: hidden;
-    border-radius: var(--radius-lg);
-    background:
-        radial-gradient(circle at 92% 8%, rgba(244, 180, 95, 0.2), transparent 28%),
-        linear-gradient(135deg, #17241f 0%, #254638 100%);
-    padding: clamp(26px, 4vw, 48px);
-    color: #fff;
-    box-shadow: var(--shadow-md);
-}
-
-.hero::after {
-    position: absolute;
-    right: -70px;
-    bottom: -150px;
-    width: 360px;
-    height: 360px;
-    border: 1px solid rgba(255, 255, 255, 0.09);
-    border-radius: 50%;
-    content: "";
-}
-
-.heroCopy,
-.integrationCard {
-    position: relative;
-    z-index: 1;
-}
-
-.eyebrow,
 .sectionEyebrow,
 .modalEyebrow,
 .panelHeading p {
@@ -47,100 +12,6 @@
     font-weight: 800;
     letter-spacing: 0.14em;
     text-transform: uppercase;
-}
-
-.eyebrow {
-    color: #9fd6b8;
-}
-
-.hero h1 {
-    margin: 0;
-    font-family: var(--font-display);
-    font-size: clamp(40px, 5vw, 68px);
-    letter-spacing: -0.045em;
-    line-height: 0.95;
-}
-
-.subtitle {
-    max-width: 680px;
-    margin: 18px 0 0;
-    color: rgba(255, 255, 255, 0.7);
-    font-size: 15px;
-    line-height: 1.55;
-}
-
-.integrationCard {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 4px 12px;
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    border-radius: var(--radius-md);
-    background: rgba(255, 255, 255, 0.08);
-    padding: 18px;
-    backdrop-filter: blur(12px);
-}
-
-.integrationCard > div {
-    display: grid;
-    gap: 2px;
-}
-
-.integrationCard small {
-    color: rgba(255, 255, 255, 0.58);
-}
-
-.integrationCard strong {
-    color: #fff;
-    font-family: var(--font-display);
-    font-size: 18px;
-}
-
-.integrationCard span:not(.readyDot, .safeDot) {
-    overflow: hidden;
-    color: rgba(255, 255, 255, 0.68);
-    font-size: 12px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.readyDot,
-.safeDot {
-    width: 10px;
-    height: 10px;
-    margin-top: 5px;
-    border-radius: 50%;
-}
-
-.readyDot {
-    background: #79d29f;
-    box-shadow: 0 0 0 6px rgba(121, 210, 159, 0.12);
-}
-
-.safeDot {
-    background: #f4b45f;
-    box-shadow: 0 0 0 6px rgba(244, 180, 95, 0.12);
-}
-
-.heroButton {
-    grid-column: 2;
-    min-height: 40px;
-    margin-top: 12px;
-    border: 1px solid rgba(255, 255, 255, 0.22);
-    border-radius: var(--radius-xs);
-    background: rgba(255, 255, 255, 0.1);
-    color: #fff;
-    cursor: pointer;
-    font-weight: 800;
-    transition: background-color 160ms ease;
-}
-
-.heroButton:hover:not(:disabled) {
-    background: rgba(255, 255, 255, 0.18);
-}
-
-.heroButton:disabled {
-    cursor: not-allowed;
-    opacity: 0.58;
 }
 
 .banner {
@@ -368,7 +239,6 @@
 .secondaryBtn:focus-visible,
 .rowActionBtn:focus-visible,
 .receiptLink:focus-visible,
-.heroButton:focus-visible,
 .iconBtn:focus-visible {
     outline: 3px solid rgba(47, 118, 89, 0.25);
     outline-offset: 2px;
@@ -844,14 +714,6 @@
 }
 
 @media (max-width: 1100px) {
-    .hero {
-        grid-template-columns: 1fr;
-    }
-
-    .integrationCard {
-        max-width: 620px;
-    }
-
     .pipelineGrid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
@@ -862,22 +724,6 @@
 }
 
 @media (max-width: 760px) {
-    .hero {
-        min-height: auto;
-        gap: 28px;
-        border-radius: var(--radius-md);
-        padding: 26px 20px;
-    }
-
-    .hero h1 {
-        font-size: clamp(38px, 12vw, 56px);
-    }
-
-    .integrationCard {
-        grid-template-columns: auto minmax(0, 1fr);
-        padding: 15px;
-    }
-
     .pipeline,
     .commandCenter {
         border-radius: var(--radius-md);
@@ -997,10 +843,6 @@
 }
 
 @media (max-width: 460px) {
-    .integrationCard span:not(.readyDot, .safeDot) {
-        white-space: normal;
-    }
-
     .singleReceiptActions,
     .filters {
         grid-template-columns: 1fr;
@@ -1016,7 +858,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .heroButton,
     .primaryBtn,
     .secondaryBtn,
     .rowActionBtn,

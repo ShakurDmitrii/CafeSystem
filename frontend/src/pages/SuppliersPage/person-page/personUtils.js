@@ -1,9 +1,4 @@
-export const formatMoney = (value) => new Intl.NumberFormat("ru-RU", {
-    style: "currency",
-    currency: "RUB",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2
-}).format(Number(value) || 0);
+export { formatMoney } from "../../../utils/formatters";
 
 export const formatDateTime = (value) => {
     if (!value) return "Ещё не было";

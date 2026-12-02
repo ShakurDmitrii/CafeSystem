@@ -5,7 +5,9 @@ export default function ModalShell({ titleId, eyebrow, title, subtitle, onClose,
     const modalRef = useRef(null);
     const closeButtonRef = useRef(null);
     const onCloseRef = useRef(onClose);
+    const busyRef = useRef(busy);
     onCloseRef.current = onClose;
+    busyRef.current = busy;
 
     useEffect(() => {
         const previousOverflow = document.body.style.overflow;
@@ -14,7 +16,7 @@ export default function ModalShell({ titleId, eyebrow, title, subtitle, onClose,
         closeButtonRef.current?.focus();
 
         const handleKeyDown = (event) => {
-            if (event.key === "Escape") {
+            if (event.key === "Escape" && !busyRef.current) {
                 onCloseRef.current();
                 return;
             }
@@ -45,7 +47,12 @@ export default function ModalShell({ titleId, eyebrow, title, subtitle, onClose,
     }, []);
 
     return (
-        <div className={styles.modalOverlay} onMouseDown={() => onCloseRef.current()}>
+        <div
+            className={styles.modalOverlay}
+            onMouseDown={() => {
+                if (!busy) onCloseRef.current();
+            }}
+        >
             <section
                 ref={modalRef}
                 className={styles.modal}

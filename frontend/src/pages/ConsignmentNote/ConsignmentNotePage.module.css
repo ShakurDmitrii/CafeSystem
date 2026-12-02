@@ -6,45 +6,6 @@
     color: var(--color-text);
 }
 
-.hero {
-    position: relative;
-    isolation: isolate;
-    display: grid;
-    grid-template-columns: minmax(0, 1.35fr) minmax(310px, 0.75fr);
-    gap: clamp(24px, 4vw, 58px);
-    overflow: hidden;
-    padding: clamp(28px, 4vw, 48px);
-    border-radius: var(--radius-lg);
-    background:
-        repeating-linear-gradient(
-            0deg,
-            transparent 0,
-            transparent 31px,
-            rgba(255, 255, 255, 0.035) 32px
-        ),
-        linear-gradient(134deg, #142f26 0%, #194936 56%, #24664c 100%);
-    color: #f8fbf8;
-    box-shadow: var(--shadow-md);
-}
-
-.hero::after {
-    position: absolute;
-    z-index: -1;
-    right: -80px;
-    bottom: -128px;
-    width: 350px;
-    height: 350px;
-    border: 62px solid rgba(204, 235, 219, 0.07);
-    border-radius: 50%;
-    content: "";
-}
-
-.heroCopy {
-    align-self: center;
-    min-width: 0;
-}
-
-.eyebrow,
 .sectionKicker,
 .modalEyebrow {
     margin: 0;
@@ -55,150 +16,6 @@
     letter-spacing: 0.15em;
     line-height: 1.4;
     text-transform: uppercase;
-}
-
-.title {
-    max-width: 740px;
-    margin: 12px 0 0;
-    color: #fff;
-    font-family: var(--font-display);
-    font-size: clamp(38px, 5vw, 64px);
-    font-weight: 700;
-    letter-spacing: -0.038em;
-    line-height: 0.98;
-    text-wrap: balance;
-}
-
-.subtitle {
-    max-width: 680px;
-    margin: 21px 0 0;
-    color: rgba(241, 249, 244, 0.8);
-    font-size: clamp(15px, 1.5vw, 18px);
-    line-height: 1.64;
-    text-wrap: pretty;
-}
-
-.heroStats {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin: 22px 0 0;
-}
-
-.heroStats > div {
-    display: inline-flex;
-    align-items: baseline;
-    gap: 8px;
-    padding: 7px 10px;
-    border: 1px solid rgba(225, 243, 233, 0.18);
-    border-radius: 999px;
-    background: rgba(235, 247, 240, 0.08);
-}
-
-.heroStats dt {
-    color: rgba(238, 248, 242, 0.68);
-    font-size: 10px;
-}
-
-.heroStats dd {
-    margin: 0;
-    color: #fff;
-    font-family: var(--font-data);
-    font-size: 13px;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-}
-
-.routeBoard {
-    position: relative;
-    align-self: stretch;
-    min-width: 0;
-    padding: 25px 24px 22px 39px;
-    border: 1px solid rgba(227, 243, 234, 0.26);
-    border-radius: 19px;
-    background: rgba(238, 249, 243, 0.1);
-}
-
-.routeBoard::before {
-    position: absolute;
-    inset: 0 auto 0 16px;
-    border-left: 2px dashed rgba(228, 244, 235, 0.3);
-    content: "";
-}
-
-.routeLabel {
-    color: rgba(239, 249, 243, 0.68);
-    font-family: var(--font-data);
-    font-size: 9px;
-    font-weight: 700;
-    letter-spacing: 0.13em;
-    text-transform: uppercase;
-}
-
-.routeSteps {
-    display: grid;
-    gap: 0;
-    margin: 17px 0 0;
-    padding: 0;
-    list-style: none;
-}
-
-.routeSteps li {
-    display: grid;
-    grid-template-columns: 28px minmax(0, 1fr);
-    gap: 11px;
-    align-items: center;
-    padding: 11px 0;
-    border-bottom: 1px solid rgba(232, 246, 238, 0.17);
-}
-
-.routeSteps li:last-child {
-    border-bottom: 0;
-}
-
-.routeSteps li > span {
-    display: grid;
-    width: 27px;
-    height: 27px;
-    place-items: center;
-    border: 1px solid rgba(220, 242, 230, 0.25);
-    border-radius: 50%;
-    background: rgba(12, 48, 35, 0.22);
-    color: #80deb5;
-    font-family: var(--font-data);
-    font-size: 11px;
-    font-weight: 700;
-}
-
-.routeSteps div {
-    display: flex;
-    min-width: 0;
-    flex-direction: column;
-    gap: 2px;
-}
-
-.routeSteps strong {
-    color: #fff;
-    font-family: var(--font-display);
-    font-size: 14px;
-}
-
-.routeSteps small {
-    color: rgba(239, 248, 242, 0.64);
-    font-size: 11px;
-}
-
-.routeBoard > p {
-    margin: 15px 0 0;
-    color: rgba(239, 248, 242, 0.68);
-    font-size: 11px;
-    line-height: 1.5;
-}
-
-.routeBoard > p strong {
-    color: #fff;
-    font-family: var(--font-data);
-    font-variant-numeric: tabular-nums;
 }
 
 .statusBanner,
@@ -1140,14 +957,6 @@
 }
 
 @media (max-width: 940px) {
-    .hero {
-        grid-template-columns: 1fr;
-    }
-
-    .routeBoard {
-        max-width: 610px;
-    }
-
     .workspace {
         grid-template-columns: 1fr;
     }
@@ -1184,23 +993,9 @@
         gap: 16px;
     }
 
-    .hero,
     .creator,
     .catalog {
         border-radius: var(--radius-md);
-    }
-
-    .hero {
-        padding: 25px 21px;
-    }
-
-    .title {
-        font-size: clamp(34px, 12vw, 48px);
-    }
-
-    .routeBoard {
-        padding-right: 17px;
-        padding-left: 34px;
     }
 
     .creator {
@@ -1411,18 +1206,6 @@
 }
 
 @media (max-width: 390px) {
-    .heroStats {
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-
-    .heroStats > div {
-        min-width: 0;
-        flex-direction: column;
-        gap: 2px;
-        border-radius: 12px;
-    }
-
     .noteActions {
         grid-template-columns: 1fr;
     }

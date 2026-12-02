@@ -68,10 +68,6 @@ export async function ensureOk(response, action) {
     });
 }
 
-export function errorText(error, fallback = "Операция не выполнена") {
-    return error?.message || fallback;
-}
-
 export function parseJsonSafe(text) {
     if (!text) return null;
     try {

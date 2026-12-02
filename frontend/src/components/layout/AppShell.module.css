@@ -493,3 +493,26 @@
         transition: none;
     }
 }
+
+@media print {
+    .skipLink,
+    .sidebar,
+    .topbar,
+    .mobileHeader,
+    .mobileOverlay,
+    .mobileDrawer {
+        display: none !important;
+    }
+
+    .shell,
+    .workspace {
+        min-height: 0;
+        margin: 0;
+        padding: 0;
+        background: transparent;
+    }
+
+    .content {
+        padding: 0;
+    }
+}

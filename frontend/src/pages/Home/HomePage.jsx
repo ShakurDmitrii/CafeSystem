@@ -1,18 +1,12 @@
 import { hasRole } from "../../auth";
 import PageHeader from "../../components/layout/PageHeader";
+import { formatMoney } from "../../utils/formatters";
 import MetricCard from "./components/MetricCard";
 import QuickActions from "./components/QuickActions";
 import StockAlertsPanel from "./components/StockAlertsPanel";
 import TopDishesPanel from "./components/TopDishesPanel";
 import useHomeDashboard from "./hooks/useHomeDashboard";
 import styles from "./HomePage.module.css";
-
-const moneyFormatter = new Intl.NumberFormat("ru-RU", {
-    style: "currency",
-    currency: "RUB",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2
-});
 
 const dateFormatter = new Intl.DateTimeFormat("ru-RU", {
     day: "numeric",
@@ -24,10 +18,6 @@ const decimalFormatter = new Intl.NumberFormat("ru-RU", {
     minimumFractionDigits: 1,
     maximumFractionDigits: 1
 });
-
-function formatMoney(value) {
-    return moneyFormatter.format(Number(value) || 0);
-}
 
 function formatOrderCount(count) {
     const normalizedCount = Math.abs(Number(count) || 0);
@@ -51,7 +41,7 @@ function formatDate(value) {
 
 function DashboardState({ type, message, onRetry }) {
     return (
-        <div className={`${styles.dashboardState} ${styles[`dashboardState_${type}`]}`} role={type === "error" ? "alert" : "status"}>
+        <div className={`${styles.dashboardState} ${styles[`dashboardState_${type}`] || ""}`} role={type === "error" ? "alert" : "status"}>
             <span className={styles.statePulse} aria-hidden="true" />
             <div>
                 <strong>{type === "error" ? "Сводка не загрузилась" : "Собираем данные"}</strong>
