@@ -302,8 +302,7 @@ export default function CashierPage() {
         // Устанавливаем минимальную дату как сегодня
         const today = new Date();
         today.setDate(today.getDate() + 1);
-        const tomorrow = today.toISOString().split('T')[0];
-        setDebtPaymentDate(tomorrow);
+        setDebtPaymentDate(toDateInputValue(today));
     }, []);
 
     // Сохраняем состояние смены в localStorage при изменении
@@ -533,7 +532,7 @@ export default function CashierPage() {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-                data: new Date().toISOString().slice(0, 10),
+                data: toDateInputValue(),
                 startTime: new Date().toTimeString().slice(0, 8),
                 endTime: null,
                 income: 0,
@@ -832,7 +831,7 @@ export default function CashierPage() {
             const orderPayload = {
                 clientId: selectedClient?.clientId ?? null,
                 shiftId: currentShift.shiftId,
-                date: new Date().toISOString().slice(0, 10),
+                date: toDateInputValue(),
                 amount: total,
                 discountAmount: appliedDiscount,
                 status: false,
@@ -919,7 +918,7 @@ export default function CashierPage() {
         // Сбрасываем дату погашения долга на завтра
         const tomorrow = new Date();
         tomorrow.setDate(tomorrow.getDate() + 1);
-        setDebtPaymentDate(tomorrow.toISOString().split('T')[0]);
+        setDebtPaymentDate(toDateInputValue(tomorrow));
     }
 
     // Время готовности для запроса: либо минуты, либо конкретный момент.
@@ -1222,8 +1221,8 @@ export default function CashierPage() {
                 o.orderId === orderId
                     ? {
                         ...o,
-                        date_issue: body?.date_issue || body?.dateIssue || new Date().toISOString().slice(0, 10),
-                        dateIssue: body?.dateIssue || body?.date_issue || new Date().toISOString().slice(0, 10)
+                        date_issue: body?.date_issue || body?.dateIssue || toDateInputValue(),
+                        dateIssue: body?.dateIssue || body?.date_issue || toDateInputValue()
                     }
                     : o
             ));
