@@ -172,12 +172,34 @@ export default function InventoryShiftReport({ warehouses, onApplied, initialShi
     const handleApply = async () => {
         if (!reportWarehouse?.warehouseId || !selectedShiftId || !report?.rows?.length) return;
 
+        const validatedRows = [];
+        for (const row of report.rows) {
+            const raw = actualInputs[row.productId];
+            const text = raw !== undefined
+                ? String(raw).trim()
+                : String(row.actualQty ?? row.expectedQty ?? row.systemQty ?? "").trim();
+            if (text === "") {
+                setError(`Укажите фактический остаток для позиции «${row.productName || `#${row.productId}`}»`);
+                return;
+            }
+            const parsed = Number(text.replace(",", "."));
+            if (!Number.isFinite(parsed) || parsed < 0) {
+                setError(`Фактический остаток для позиции «${row.productName || `#${row.productId}`}» должен быть неотрицательным числом`);
+                return;
+            }
+            validatedRows.push({
+                productId: row.productId,
+                actualQty: parsed
+            });
+        }
+
+        if (!window.confirm("Применить фактические остатки? Остатки на складе будут скорректированы.")) {
+            return;
+        }
+
         const payload = {
             shiftId: Number(selectedShiftId),
-            rows: report.rows.map((row) => ({
-                productId: row.productId,
-                actualQty: Number(actualInputs[row.productId] ?? row.actualQty ?? row.expectedQty ?? row.systemQty ?? 0)
-            }))
+            rows: validatedRows
         };
 
         setSavingReport(true);
