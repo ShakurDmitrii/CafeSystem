@@ -33,12 +33,14 @@ function describeMediaError(error) {
  * Запись фразы через MediaRecorder: start() включает микрофон, stop() возвращает Blob,
  * cancel() выбрасывает запись. Дорожка микрофона освобождается после каждой записи.
  */
-export function useVoiceRecorder() {
+export function useVoiceRecorder({ onAutoStop } = {}) {
     const [isRecording, setIsRecording] = useState(false);
     const recorderRef = useRef(null);
     const chunksRef = useRef([]);
     const timerRef = useRef(null);
     const stopResolverRef = useRef(null);
+    const onAutoStopRef = useRef(onAutoStop);
+    onAutoStopRef.current = onAutoStop;
 
     const releaseStream = useCallback(() => {
         const recorder = recorderRef.current;
@@ -108,7 +110,9 @@ export function useVoiceRecorder() {
         timerRef.current = window.setTimeout(() => {
             // Защита от забытого микрофона: длинная запись останавливается сама.
             if (recorderRef.current === recorder && recorder.state === "recording") {
-                stop();
+                stop().then((blob) => {
+                    onAutoStopRef.current?.(blob);
+                });
             }
         }, MAX_RECORDING_MS);
     }, [releaseStream, stop]);
