@@ -24,7 +24,7 @@ public class OrderDTO {
     public Double timeDelay;
     /** Момент, к которому заказ должен быть готов (время бизнеса). null — режим «через N минут». */
     public LocalDateTime readyAt;
-    /** Стоимость доставки, восстановленная из суммы заказа (только в ответах). */
+    /** Стоимость доставки при создании заказа. В ответе восстановлена из суммы заказа. */
     public Double deliveryCost;
     public LocalDateTime created_at;
     public LocalDate debt_payment_date;

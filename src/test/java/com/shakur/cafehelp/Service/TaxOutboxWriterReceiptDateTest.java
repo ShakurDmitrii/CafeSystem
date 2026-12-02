@@ -1,6 +1,7 @@
 package com.shakur.cafehelp.Service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.shakur.cafehelp.DTO.DebtPaymentDTO;
 import jooqdata.tables.Order;
 import org.jooq.DSLContext;
 import org.jooq.Field;
@@ -10,6 +11,7 @@ import org.jooq.tools.jdbc.MockConnection;
 import org.jooq.tools.jdbc.MockResult;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -29,6 +31,7 @@ class TaxOutboxWriterReceiptDateTest {
     private static final Field<Long> OUTBOX_ID = DSL.field(DSL.name("id"), Long.class);
 
     private final List<String> payloads = new ArrayList<>();
+    private final List<String> eventKeys = new ArrayList<>();
 
     @Test
     void debtPaidLaterIsReceiptedOnPaymentDate() {
@@ -44,6 +47,31 @@ class TaxOutboxWriterReceiptDateTest {
             assertThat(json).contains("\"orderDate\":\"2026-09-29\"");
             assertThat(json).contains("\"paidAt\":\"2026-09-29T18:45\"");
         });
+    }
+
+    @Test
+    void partialDebtPaymentsUseTheirOwnDateAmountAndKey() {
+        var writer = writer(null, null);
+        LocalDateTime paidAt = LocalDateTime.of(2026, 9, 29, 18, 45);
+        var partial = new DebtPaymentDTO(
+                17L, 42, 3, new BigDecimal("6.50"), new BigDecimal("13.50"),
+                "card", "first-payment", paidAt, false
+        );
+        var finalPayment = new DebtPaymentDTO(
+                18L, 42, 3, new BigDecimal("13.50"), BigDecimal.ZERO,
+                "transfer", "last-payment", paidAt.plusDays(1), true
+        );
+
+        assertThat(writer.enqueueDebtPayment(partial, 7).receiptDate()).isEqualTo(paidAt.toLocalDate());
+        assertThat(writer.enqueueDebtPayment(finalPayment, 7).receiptDate()).isEqualTo(paidAt.toLocalDate().plusDays(1));
+
+        assertThat(eventKeys).containsExactly("order:42:debt-payment:17", "order:42:paid");
+        assertThat(payloads.get(0)).contains(
+                "\"total\":6.50", "\"sum\":6.50", "\"paymentType\":\"card\"", "\"orderDate\":\"2026-09-29\""
+        );
+        assertThat(payloads.get(1)).contains(
+                "\"total\":13.50", "\"paymentType\":\"transfer\"", "\"orderDate\":\"2026-09-30\""
+        );
     }
 
     @Test
@@ -79,8 +107,12 @@ class TaxOutboxWriterReceiptDateTest {
                 return new MockResult[]{new MockResult(1, result)};
             }
             for (Object binding : context.bindings()) {
-                if (binding instanceof String text && text.startsWith("{")) {
-                    payloads.add(text);
+                if (binding instanceof String text) {
+                    if (text.startsWith("{")) {
+                        payloads.add(text);
+                    } else if (text.startsWith("order:")) {
+                        eventKeys.add(text);
+                    }
                 }
             }
             var inserted = DATA.newResult(OUTBOX_ID);

@@ -40,7 +40,6 @@ class ClientServiceQueryContractTest {
         ClientService service = new ClientService(
                 DSL.using(connection, SQLDialect.POSTGRES),
                 null,
-                null,
                 null
         );
 
