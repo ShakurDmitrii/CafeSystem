@@ -101,6 +101,7 @@ export default function CashierPage() {
     const [shiftOpen, setShiftOpen] = useState(false);
     const [currentShift, setCurrentShift] = useState(null);
     const [isLoading, setIsLoading] = useState(true);
+    const [closingShift, setClosingShift] = useState(false);
 
     const [persons, setPersons] = useState([]);
     const [selectedShiftPersons, setSelectedShiftPersons] = useState([]);
@@ -600,9 +601,9 @@ export default function CashierPage() {
     };
 
     const finalizeCloseShift = () => {
-        if (!currentShift) return;
+        if (!currentShift || closingShift) return;
 
-        setIsLoading(true);
+        setClosingShift(true);
 
         const expenses = Number(currentShift.expenses || 0);
         fetch(`${API_SHIFTS}/${currentShift.shiftId}/close?expenses=${encodeURIComponent(expenses)}`, {
@@ -641,7 +642,7 @@ export default function CashierPage() {
                 console.error("Ошибка закрытия смены:", e);
                 alert(e.message || "Не удалось закрыть смену");
             })
-            .finally(() => setIsLoading(false));
+            .finally(() => setClosingShift(false));
     };
 
     const printZReport = async () => {
@@ -2003,15 +2004,27 @@ export default function CashierPage() {
                 <CashierModal
                     title="Инвентаризация перед закрытием"
                     description="Сверьте расчётный и фактический остаток, затем закройте смену."
-                    onClose={() => setInventoryReportOpen(false)}
+                    onClose={() => {
+                        if (!closingShift) setInventoryReportOpen(false);
+                    }}
                     extraWide
                     actions={(
                         <>
-                            <button className={styles.secondaryButton} type="button" onClick={() => setInventoryReportOpen(false)}>
+                            <button
+                                className={styles.secondaryButton}
+                                type="button"
+                                onClick={() => setInventoryReportOpen(false)}
+                                disabled={closingShift}
+                            >
                                 Продолжить смену
                             </button>
-                            <button className={styles.closeShiftButton} type="button" onClick={finalizeCloseShift} disabled={isLoading}>
-                                {isLoading ? "Закрываем смену…" : "Закрыть смену"}
+                            <button
+                                className={styles.closeShiftButton}
+                                type="button"
+                                onClick={finalizeCloseShift}
+                                disabled={closingShift}
+                            >
+                                {closingShift ? "Закрываем смену…" : "Закрыть смену"}
                             </button>
                         </>
                     )}
