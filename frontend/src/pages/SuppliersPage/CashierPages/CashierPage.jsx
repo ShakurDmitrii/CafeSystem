@@ -160,11 +160,12 @@ export default function CashierPage() {
     useEffect(() => {
         if (orderItemsForPreview.length === 0) {
             setOrderConsumables([]);
+            setConsumablesLoading(false);
             return undefined;
         }
+        setConsumablesLoading(true);
         const controller = new AbortController();
         const timer = window.setTimeout(async () => {
-            setConsumablesLoading(true);
             try {
                 const response = await fetch(API_CONSUMABLES_PREVIEW, {
                     method: "POST",
