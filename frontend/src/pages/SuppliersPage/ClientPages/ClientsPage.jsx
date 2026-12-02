@@ -216,7 +216,7 @@ export default function ClientsPage() {
         const amount = Number(paymentAmount);
         if (!Number.isFinite(amount) || amount <= 0) {
             setMessage({ type: "error", text: "Введите сумму платежа больше нуля." });
-            return;
+            return false;
         }
         setMessage(null);
         try {
@@ -234,9 +234,11 @@ export default function ClientsPage() {
                     ? `Долг по заказу #${orderId} погашен.`
                     : `Платёж ${formatMoney(data?.amount)} принят. Остаток: ${formatMoney(data?.remainingAmount)}.`
             });
+            return true;
         } catch (error) {
             console.error("Ошибка списания заказа:", error);
             setMessage({ type: "error", text: `Не удалось закрыть заказ: ${error.message}` });
+            return false;
         }
     };
 
