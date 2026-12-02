@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { API_BASE_URL } from "../../../auth";
 import styles from "./ClientsPage.module.css";
@@ -53,6 +53,7 @@ export default function ClientsPage() {
     const [message, setMessage] = useState(null);
     const [newClient, setNewClient] = useState({ fullName: "", number: "" });
     const [searchQuery, setSearchQuery] = useState(searchParams.get("q") || "");
+    const profileRequestSeqRef = useRef(0);
 
     const updateUrl = (updates) => {
         setSearchParams((current) => {
@@ -100,29 +101,36 @@ export default function ClientsPage() {
     }, []);
 
     const loadClientProfile = async (clientId) => {
+        const requestId = ++profileRequestSeqRef.current;
         setClientOrdersLoading(true);
         try {
             const [dishesData, ordersData] = await Promise.all([
                 fetch(`${API_CLIENTS}/${clientId}/dishes`).then(readJson),
                 fetch(`${API_ORDERS}/client/${clientId}`).then(readJson)
             ]);
+            if (requestId !== profileRequestSeqRef.current) return;
             setClientDishes(Array.isArray(dishesData) ? dishesData : []);
             const sortedOrders = Array.isArray(ordersData) ? [...ordersData] : [];
             sortedOrders.sort((left, right) => getOrderTimestamp(right) - getOrderTimestamp(left));
             setClientOrders(sortedOrders);
         } catch (error) {
+            if (requestId !== profileRequestSeqRef.current) return;
             console.error("Ошибка загрузки профиля клиента:", error);
             setClientDishes([]);
             setClientOrders([]);
             setMessage({ type: "error", text: "Часть данных гостя не загрузилась. Попробуйте открыть профиль ещё раз." });
         } finally {
-            setClientOrdersLoading(false);
+            if (requestId === profileRequestSeqRef.current) {
+                setClientOrdersLoading(false);
+            }
         }
     };
 
     const selectView = (view) => {
+        profileRequestSeqRef.current += 1;
         setViewMode(view);
         setSelectedClient(null);
+        setClientOrdersLoading(false);
         setMessage(null);
         updateUrl({ view: view === "duty" ? "duty" : "" });
     };
