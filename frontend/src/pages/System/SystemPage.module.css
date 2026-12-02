@@ -29,7 +29,7 @@
 .primaryButton { color: #fff; background: #225b4d; }
 .secondaryButton, .refreshButton { color: #225b4d; border-color: #bcd1ca; background: #f8fbfa; }
 .refreshButton { color: #f0f9f5; border-color: rgba(255,255,255,.25); background: rgba(255,255,255,.08); }
-button:disabled { cursor: not-allowed; opacity: .55; }
+.page button:disabled { cursor: not-allowed; opacity: .55; }
 .successMessage, .errorMessage { padding: 13px 16px; border-radius: 11px; font-size: 12px; font-weight: 750; overflow-wrap: anywhere; }
 .successMessage { color: #22634e; background: #e1f3ec; }
 .errorMessage { color: #8c3731; background: #fce9e7; }
