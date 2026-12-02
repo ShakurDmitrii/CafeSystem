@@ -141,6 +141,7 @@ export default function CashierPage() {
     const [showClientPickerModal, setShowClientPickerModal] = useState(false);
     const [clientPickerSearch, setClientPickerSearch] = useState("");
     const [newClient, setNewClient] = useState({ fullName: "", number: "" });
+    const [creatingClient, setCreatingClient] = useState(false);
 
     const [debtPaymentDate, setDebtPaymentDate] = useState("");
     const [showDatePicker, setShowDatePicker] = useState(false);
@@ -1083,11 +1084,13 @@ export default function CashierPage() {
     };
 
     const createNewClient = () => {
+        if (creatingClient) return;
         if (!newClient.fullName.trim()) {
             alert("Введите ФИО клиента");
             return;
         }
 
+        setCreatingClient(true);
         fetch(API_CLIENTS, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -1111,7 +1114,8 @@ export default function CashierPage() {
             .catch(e => {
                 console.error("Ошибка создания клиента:", e);
                 alert(e.message || "Не удалось создать гостя");
-            });
+            })
+            .finally(() => setCreatingClient(false));
     };
 
     const handleDebtCheckboxChange = (e) => {
@@ -1899,21 +1903,27 @@ export default function CashierPage() {
                     title="Новый гость"
                     description="Карточка сразу прикрепится к текущему чеку."
                     onClose={() => {
+                        if (creatingClient) return;
                         setShowClientModal(false);
                         setNewClient({ fullName: "", number: "" });
                     }}
                     actions={(
                         <>
-                            <button className={styles.secondaryButton} type="button" onClick={() => setShowClientModal(false)}>
+                            <button
+                                className={styles.secondaryButton}
+                                type="button"
+                                onClick={() => setShowClientModal(false)}
+                                disabled={creatingClient}
+                            >
                                 Отмена
                             </button>
                             <button
                                 className={styles.primaryButton}
                                 type="button"
                                 onClick={createNewClient}
-                                disabled={!newClient.fullName.trim() || isLoading}
+                                disabled={!newClient.fullName.trim() || creatingClient}
                             >
-                                {isLoading ? "Создаём гостя…" : "Создать гостя"}
+                                {creatingClient ? "Создаём гостя…" : "Создать гостя"}
                             </button>
                         </>
                     )}
