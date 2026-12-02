@@ -280,6 +280,7 @@ export default function TaxPage() {
     const [manualReceiptDate, setManualReceiptDate] = useState("");
     const [selectedReceipt, setSelectedReceipt] = useState(null);
     const [modalLoading, setModalLoading] = useState(false);
+    const receiptRequestSeqRef = useRef(0);
     const [filters, setFilters] = useState({
         fromDate: "",
         toDate: "",
@@ -363,11 +364,13 @@ export default function TaxPage() {
     const openReceipt = async (orderId) => {
         const id = Number(orderId || 0);
         if (!id) return;
+        const requestId = ++receiptRequestSeqRef.current;
         setModalLoading(true);
         setSelectedReceipt({ orderId: id, order: null, outbox: [], jobs: [] });
         try {
             const response = await fetch(`${API_RECEIPT_DETAILS}?orderId=${id}`);
             const body = parseJsonSafe(await response.text()) || {};
+            if (requestId !== receiptRequestSeqRef.current) return;
             if (!response.ok) throw new Error(body?.message || `Ошибка: ${describeHttpStatus(response.status)}`);
             setSelectedReceipt({
                 orderId: id,
@@ -376,14 +379,18 @@ export default function TaxPage() {
                 jobs: Array.isArray(body?.jobs) ? body.jobs : []
             });
         } catch (receiptError) {
+            if (requestId !== receiptRequestSeqRef.current) return;
             setSelectedReceipt(null);
             setError(`Не удалось открыть чек #${id}: ${receiptError?.message || "ошибка"}`);
         } finally {
-            setModalLoading(false);
+            if (requestId === receiptRequestSeqRef.current) {
+                setModalLoading(false);
+            }
         }
     };
 
     const closeReceipt = useCallback(() => {
+        receiptRequestSeqRef.current += 1;
         setSelectedReceipt(null);
         setModalLoading(false);
     }, []);
