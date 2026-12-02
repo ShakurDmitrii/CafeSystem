@@ -26,6 +26,10 @@ public class SalesService {
     private static final Field<LocalDateTime> ORDER_CANCELLED_AT =
             DSL.field(DSL.name("cancelled_at"), LocalDateTime.class);
 
+    private static final Field<Boolean> ORDER_IS_PAID = DSL.field(DSL.name("is_paid"), Boolean.class);
+    private static final Field<Double> ORDERDISH_UNIT_PRICE = DSL.field(DSL.name("unit_price"), Double.class);
+    private static final Field<Double> ORDERDISH_UNIT_COST = DSL.field(DSL.name("unit_cost"), Double.class);
+
     private final DSLContext dsl;
     private final MenuService menuService;
 
@@ -39,20 +43,21 @@ public class SalesService {
     public List<SalesRecordDTO> getSalesForML(LocalDate startDate, LocalDate endDate) {
         Map<Integer, List<String>> ingredientsByDish = new java.util.HashMap<>();
         return dsl.select(ORDER.DATE, ORDER.ORDERID, DISH.DISHID, DISH.DISHNAME,
-                        DISH.PRICE, DISH.FIRSTCOST, ORDERDISH.QTY)
+                        DISH.PRICE, DISH.FIRSTCOST, ORDERDISH_UNIT_PRICE, ORDERDISH_UNIT_COST, ORDERDISH.QTY)
                 .from(ORDER)
                 .join(ORDERDISH).on(ORDER.ORDERID.eq(ORDERDISH.ORDERID))
                 .join(DISH).on(ORDERDISH.DISHID.eq(DISH.DISHID))
                 .where(startDate == null ? ORDER.DATE.le(endDate) : ORDER.DATE.between(startDate, endDate))
-                .and(ORDER.STATUS.eq(true))
+                .and(ORDER_IS_PAID.eq(true))
                 .and(ORDER_CANCELLED_AT.isNull())
                 .orderBy(ORDER.DATE, ORDER.ORDERID, ORDERDISH.ID)
                 .fetch(record -> {
                     Integer dishId = record.get(DISH.DISHID);
                     int quantity = record.get(ORDERDISH.QTY);
-                    Double price = record.get(DISH.PRICE);
-                    Double cost = record.get(DISH.FIRSTCOST);
-                    // Legacy orders have no recipe/price snapshots. These are CURRENT reference values.
+                    Double price = record.get(ORDERDISH_UNIT_PRICE);
+                    Double cost = record.get(ORDERDISH_UNIT_COST);
+                    if (price == null) price = record.get(DISH.PRICE);
+                    if (cost == null) cost = record.get(DISH.FIRSTCOST);
                     return SalesRecordDTO.builder()
                             .rollId(String.valueOf(dishId))
                             .rollName(record.get(DISH.DISHNAME))
@@ -84,7 +89,7 @@ public class SalesService {
                 .join(TECHPRODUCT).on(DISH.DISHID.eq(TECHPRODUCT.DISHID))
                 .join(PRODUCT).on(TECHPRODUCT.PRODUCTID.eq(PRODUCT.PRODUCTID))
                 .where(ORDER.DATE.greaterOrEqual(sinceDate))
-                .and(ORDER.STATUS.eq(true))
+                .and(ORDER_IS_PAID.eq(true))
                 .and(ORDER_CANCELLED_AT.isNull())
                 .groupBy(PRODUCT.PRODUCTNAME)
                 .orderBy(org.jooq.impl.DSL.sum(ORDERDISH.QTY).desc())
@@ -109,7 +114,7 @@ public class SalesService {
                 .join(ORDERDISH).on(ORDER.ORDERID.eq(ORDERDISH.ORDERID))
                 .join(DISH).on(ORDERDISH.DISHID.eq(DISH.DISHID))
                 .where(ORDER.DATE.between(startDate, endDate))
-                .and(ORDER.STATUS.eq(true))
+                .and(ORDER_IS_PAID.eq(true))
                 .and(ORDER_CANCELLED_AT.isNull())
                 .groupBy(DISH.DISHID, DISH.DISHNAME)
                 .fetch()

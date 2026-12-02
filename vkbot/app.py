@@ -2,6 +2,7 @@ import json
 import os
 import random
 import time
+from decimal import Decimal
 from typing import Any
 
 import requests
@@ -157,16 +158,17 @@ def format_debts(orders: list[dict[str, Any]]) -> str:
     if not orders:
         return "Долгов по заказам нет."
 
-    total = sum(float(order.get("amount") or 0) for order in orders)
+    remaining_amounts = [Decimal(str(order.get("debtRemainingAmount") or 0)) for order in orders]
+    total = sum(remaining_amounts, Decimal(0))
     lines = [
         f"Долги по заказам: {len(orders)}",
         f"Общая сумма: {total:.2f} руб.",
         "",
     ]
-    for order in orders[:10]:
+    for order, remaining in zip(orders[:10], remaining_amounts[:10]):
         due_date = order.get("debt_payment_date") or order.get("date_issue") or "дата не указана"
         lines.append(
-            f"- Заказ #{order.get('orderId')}: {float(order.get('amount') or 0):.2f} руб., "
+            f"- Заказ #{order.get('orderId')}: {remaining:.2f} руб., "
             f"погасить до {due_date}"
         )
     if len(orders) > 10:
@@ -188,7 +190,7 @@ def handle_message(message: dict[str, Any]) -> None:
     if not peer_id or not vk_user_id:
         return
 
-    print(f"VK message received: user={vk_user_id}, text={text[:80]!r}", flush=True)
+    print(f"VK message received: user={vk_user_id}, text_length={len(text)}", flush=True)
 
     lower = text.lower()
     if lower in {"/start", "start", "начать", "меню"}:
@@ -253,7 +255,7 @@ def handle_message(message: dict[str, Any]) -> None:
     if "долг" in lower:
         response = backend_get("/api/vk-bot/orders/debts", vkUserId=vk_user_id)
         if response.ok:
-            send_message(peer_id, format_debts(response.json())[:3500], MAIN_KEYBOARD)
+            send_message(peer_id, format_debts(response.json(parse_float=Decimal))[:3500], MAIN_KEYBOARD)
         else:
             send_message(peer_id, "Профиль не привязан. Введите код, который выдал кассир.", LINK_KEYBOARD)
         return
@@ -306,17 +308,14 @@ def poll_loop() -> None:
                 print(f"VK long poll failed={data.get('failed')}, refreshing server.", flush=True)
                 server = get_long_poll_server()
                 continue
-            server["ts"] = data["ts"]
-            updates = data.get("updates", [])
-            if updates:
-                print(
-                    "VK updates received: "
-                    + ", ".join(str(update.get("type")) for update in updates),
-                    flush=True,
-                )
-            for update in updates:
-                if update.get("type") == "message_new":
-                    handle_message(update.get("object", {}).get("message", {}))
+            next_ts = data["ts"]
+            for update in data.get("updates", []):
+                try:
+                    if update.get("type") == "message_new":
+                        handle_message(update.get("object", {}).get("message", {}))
+                except Exception as exc:
+                    print(f"VK update error: {type(exc).__name__}", flush=True)
+            server["ts"] = next_ts
         except Exception as exc:
             print(f"VK bot error: {exc}", flush=True)
             time.sleep(5)

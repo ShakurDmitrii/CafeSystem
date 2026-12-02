@@ -9,7 +9,6 @@ import com.shakur.cafehelp.DTO.WareHouseDTO;
 import com.shakur.cafehelp.Service.InventoryShiftReportService;
 import com.shakur.cafehelp.Service.WareHouseService;
 import com.shakur.cafehelp.Service.InventoryValuationService;
-import com.shakur.cafehelp.Service.UnitConversionService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -22,18 +21,15 @@ public class WareHouseController {
     private final WareHouseService wareHouseService;
     private final InventoryShiftReportService inventoryShiftReportService;
     private final InventoryValuationService inventoryValuationService;
-    private final UnitConversionService unitConversionService;
 
     public WareHouseController(
             WareHouseService wareHouseService,
             InventoryShiftReportService inventoryShiftReportService,
-            InventoryValuationService inventoryValuationService,
-            UnitConversionService unitConversionService
+            InventoryValuationService inventoryValuationService
     ) {
         this.wareHouseService = wareHouseService;
         this.inventoryShiftReportService = inventoryShiftReportService;
         this.inventoryValuationService = inventoryValuationService;
-        this.unitConversionService = unitConversionService;
     }
 
     // Создание склада
@@ -87,20 +83,7 @@ public class WareHouseController {
             @PathVariable("id") int warehouseId,
             @RequestBody List<ProductWarehouseDTO> products
     ) {
-        if (products != null) {
-            for (ProductWarehouseDTO product : products) {
-                if (product == null || product.getQuantity() == null || product.getQuantity() <= 0) continue;
-                inventoryValuationService.adjustAtCurrentCost(
-                        warehouseId,
-                        product.getProductId(),
-                        unitConversionService.toBaseQuantity(product.getProductId(), product.getQuantity()),
-                        "manual_adjustment",
-                        null,
-                        "Добавление продукта на склад",
-                        "warehouse-api"
-                );
-            }
-        }
+        wareHouseService.addProductsToWarehouse(warehouseId, products);
         return ResponseEntity.ok().build();
     }
 

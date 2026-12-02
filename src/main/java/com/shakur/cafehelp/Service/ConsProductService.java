@@ -5,6 +5,7 @@ import jooqdata.tables.Consproduct;
 import jooqdata.tables.records.ConsproductRecord;
 import org.jooq.DSLContext;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Objects;
@@ -45,10 +46,10 @@ public class ConsProductService {
         }
 
         // Суммируем quantity из всех записей
-        int totalQuantity = records.stream()
+        double totalQuantity = records.stream()
                 .map(ConsproductRecord::getQuantity)
                 .filter(Objects::nonNull)
-                .mapToInt(q -> q.intValue())  // Исправлено здесь
+                .mapToDouble(Double::doubleValue)
                 .sum();
 
         // Берем первую запись для остальных полей
@@ -59,11 +60,12 @@ public class ConsProductService {
         consProductDTO.consignmentId = firstRecord.getConsignmentid();
         consProductDTO.productId = firstRecord.getProductid();
         consProductDTO.GROSS = firstRecord.getGross();
-        consProductDTO.quantity = (double) totalQuantity;
+        consProductDTO.quantity = totalQuantity;
 
         return consProductDTO;
     }
 
+    @Transactional
     public ConsProductDTO createConsProduct(ConsProductDTO consProductDTO) {
         if (consProductDTO.consignmentId <= 0) {
             throw new IllegalArgumentException("consignmentId is required");
@@ -77,9 +79,7 @@ public class ConsProductService {
         if (consProductDTO.GROSS == null || consProductDTO.GROSS < 0) {
             throw new IllegalArgumentException("Закупочная цена должна быть 0 или больше");
         }
-        if (consignmentNoteService.isPosted(consProductDTO.consignmentId)) {
-            throw new IllegalStateException("Проведенную накладную нельзя редактировать");
-        }
+        lockEditableNote(consProductDTO.consignmentId);
 
         ConsproductRecord record = dsl.newRecord(Consproduct.CONSPRODUCT);
 
@@ -107,6 +107,7 @@ public class ConsProductService {
 
 
 
+    @Transactional
     public ConsProductDTO deleteConsProduct(int consProductId) {
         ConsproductRecord existingRecord = dsl.selectFrom(Consproduct.CONSPRODUCT)
                 .where(Consproduct.CONSPRODUCT.CONSPRODUCTID.eq(consProductId))
@@ -115,9 +116,7 @@ public class ConsProductService {
         if (existingRecord == null) {
             throw new RuntimeException("No such Product with id " + consProductId);
         }
-        if (consignmentNoteService.isPosted(existingRecord.getConsignmentid())) {
-            throw new IllegalStateException("Проведенную накладную нельзя редактировать");
-        }
+        lockEditableNote(existingRecord.getConsignmentid());
 
         ConsProductDTO deleteConsProduct = new ConsProductDTO();
         deleteConsProduct.consProductId = existingRecord.getConsproductid();
@@ -126,13 +125,25 @@ public class ConsProductService {
         deleteConsProduct.GROSS = existingRecord.getGross();
         deleteConsProduct.quantity = existingRecord.getQuantity();
 
-        dsl.deleteFrom(Consproduct.CONSPRODUCT)
+        int deleted = dsl.deleteFrom(Consproduct.CONSPRODUCT)
                 .where(Consproduct.CONSPRODUCT.CONSPRODUCTID.eq(consProductId))
                 .execute();
+        if (deleted == 0) {
+            throw new RuntimeException("No such Product with id " + consProductId);
+        }
 
         return deleteConsProduct;
     }
 
+
+    private void lockEditableNote(int consignmentId) {
+        if (consignmentNoteService.lockNote(consignmentId) == null) {
+            throw new IllegalArgumentException("ConsignmentNote not found " + consignmentId);
+        }
+        if (consignmentNoteService.isPosted(consignmentId)) {
+            throw new IllegalStateException("Проведенную накладную нельзя редактировать");
+        }
+    }
 
     public List<ConsProductDTO> getConsProductByConsId(int consId) {
         return dsl.selectFrom(Consproduct.CONSPRODUCT)

@@ -1,6 +1,8 @@
 package com.shakur.cafehelp.Service;
 
+import com.shakur.cafehelp.DTO.ConsProductDTO;
 import jooqdata.tables.Consignmentnote;
+import jooqdata.tables.Consproduct;
 import org.jooq.DSLContext;
 import org.jooq.SQLDialect;
 import org.jooq.impl.DSL;
@@ -14,12 +16,76 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 class ConsignmentNotePostingLockTest {
 
     private static final DSLContext DATA = DSL.using(SQLDialect.POSTGRES);
+
+    @Test
+    void lineAdditionChecksWhetherTheNoteIsPostedUnderItsLock() {
+        ConsignmentNoteService notes = mock(ConsignmentNoteService.class);
+        DSLContext dsl = mock(DSLContext.class);
+        when(notes.lockNote(5)).thenReturn(DATA.newRecord(Consignmentnote.CONSIGNMENTNOTE));
+        when(notes.isPosted(5)).thenReturn(true);
+        var line = new ConsProductDTO();
+        line.consignmentId = 5;
+        line.productId = 2;
+        line.quantity = 1.5;
+        line.GROSS = 100.0;
+
+        assertThatThrownBy(() -> new ConsProductService(dsl, notes).createConsProduct(line))
+                .isInstanceOf(IllegalStateException.class);
+        var calls = inOrder(notes);
+        calls.verify(notes).lockNote(5);
+        calls.verify(notes).isPosted(5);
+        verifyNoInteractions(dsl);
+    }
+
+    @Test
+    void lineDeletionChecksWhetherTheNoteIsPostedUnderItsLock() {
+        var table = Consproduct.CONSPRODUCT;
+        var line = DATA.newRecord(table);
+        line.setConsproductid(1);
+        line.setConsignmentid(5);
+        var rows = DATA.newResult(table.fields());
+        rows.add(line);
+        var dsl = DSL.using(new MockConnection(context -> {
+            assertThat(context.sql()).startsWith("select");
+            return new MockResult[]{new MockResult(1, rows)};
+        }), SQLDialect.POSTGRES);
+        ConsignmentNoteService notes = mock(ConsignmentNoteService.class);
+        when(notes.lockNote(5)).thenReturn(DATA.newRecord(Consignmentnote.CONSIGNMENTNOTE));
+        when(notes.isPosted(5)).thenReturn(true);
+
+        assertThatThrownBy(() -> new ConsProductService(dsl, notes).deleteConsProduct(1))
+                .isInstanceOf(IllegalStateException.class);
+        var calls = inOrder(notes);
+        calls.verify(notes).lockNote(5);
+        calls.verify(notes).isPosted(5);
+    }
+
+    @Test
+    void quantitiesKeepTheirFractionalParts() {
+        var table = Consproduct.CONSPRODUCT;
+        var rows = DATA.newResult(table.fields());
+        for (double quantity : List.of(1.25, 2.5)) {
+            var line = DATA.newRecord(table);
+            line.setConsproductid(1);
+            line.setConsignmentid(5);
+            line.setProductid(2);
+            line.setQuantity(quantity);
+            rows.add(line);
+        }
+        var dsl = DSL.using(new MockConnection(context -> new MockResult[]{new MockResult(2, rows)}),
+                SQLDialect.POSTGRES);
+
+        assertThat(new ConsProductService(dsl, mock(ConsignmentNoteService.class)).getConsProductById(2).quantity)
+                .isEqualTo(3.75);
+    }
 
     @Test
     void noteIsLockedBeforeCheckingWhetherItIsAlreadyPosted() {
