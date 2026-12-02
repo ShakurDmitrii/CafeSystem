@@ -77,6 +77,7 @@ const normalizeSetName = (value) => String(value || "").trim().toLocaleLowerCase
 export default function DishSetsSection({ dishes = [], categories = [], readOnly = false }) {
     const [dishSets, setDishSets] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState("");
     const [createForm, setCreateForm] = useState(createSetForm);
     const [createLoading, setCreateLoading] = useState(false);
     const [createError, setCreateError] = useState("");
@@ -116,6 +117,7 @@ export default function DishSetsSection({ dishes = [], categories = [], readOnly
 
     const loadSets = useCallback(async () => {
         setLoading(true);
+        setLoadError("");
         try {
             const res = await fetch(API_DISH_SETS);
             const text = await res.text();
@@ -129,6 +131,7 @@ export default function DishSetsSection({ dishes = [], categories = [], readOnly
             setDishSets(Array.isArray(data) ? data.map(normalizeSet) : []);
         } catch (err) {
             console.error("Ошибка загрузки наборов:", err);
+            setLoadError(err.message || "Не удалось загрузить наборы");
         } finally {
             setLoading(false);
         }
@@ -137,11 +140,6 @@ export default function DishSetsSection({ dishes = [], categories = [], readOnly
     useEffect(() => {
         loadSets();
     }, [loadSets]);
-
-    useEffect(() => {
-        if (!dishSets.length) return;
-        loadSets();
-    }, [dishes, dishSets.length, loadSets]);
 
     const uploadImage = async (file) => {
         if (!file) return "";
@@ -495,12 +493,16 @@ export default function DishSetsSection({ dishes = [], categories = [], readOnly
                     </div>
                 </div>
 
+                {loadError && <div className={styles.errorBox} role="alert">{loadError}</div>}
+
                 {loading ? (
                     <div className={styles.emptyState} role="status">Загружаем наборы…</div>
                 ) : dishSets.length === 0 ? (
-                    <div className={styles.emptyState}>
-                        Пока нет ни одного набора. Создайте первый сверху и соберите его состав из блюд.
-                    </div>
+                    loadError ? null : (
+                        <div className={styles.emptyState}>
+                            Пока нет ни одного набора. Создайте первый сверху и соберите его состав из блюд.
+                        </div>
+                    )
                 ) : (
                     <div className={styles.cardsGrid}>
                         {dishSets.map((setItem) => (
