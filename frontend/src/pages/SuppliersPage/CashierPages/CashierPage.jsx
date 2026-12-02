@@ -839,6 +839,7 @@ export default function CashierPage() {
                 readyAt: readiness.readyAt,
                 duty: isDebt,
                 type: orderType,
+                deliveryCost: orderType ? Number(deliveryCost || 0) : 0,
                 deliveryPhone: requiresContactDetails ? effectivePhone : null,
                 deliveryAddress: requiresContactDetails ? effectiveAddress : null,
                 paymentType,
