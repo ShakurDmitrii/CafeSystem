@@ -82,6 +82,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
+import static jooqdata.tables.UserAccount.USER_ACCOUNT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -203,6 +204,7 @@ class CafehelpApplicationTests {
         registry.add("tax.datasource.username", TAX_DATABASE::getUsername);
         registry.add("tax.datasource.password", TAX_DATABASE::getPassword);
         registry.add("app.tax-worker.enabled", () -> "false");
+        registry.add("app.bootstrap.secret", () -> "bootstrap-test-secret");
         registry.add("tax.dispatch.mode", () -> "PARTNER");
         registry.add("tax.dispatch.partner.base-url", () -> "http://127.0.0.1:" + PARTNER_SERVER.getAddress().getPort());
         registry.add("tax.dispatch.partner.send-path", () -> "/receipts");
@@ -1213,6 +1215,60 @@ class CafehelpApplicationTests {
     }
 
     @Test
+    void bootstrapRequiresConfiguredSecretAndCreatesOnlyOneOwner() throws Exception {
+        List<Integer> personIds = List.of(createPerson("Первый владелец"), createPerson("Второй владелец"));
+        String body = """
+                {"personId": %d, "username": "bootstrap-%d", "password": "test-password"}
+                """;
+        mockMvc.perform(post("/api/auth/bootstrap")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body.formatted(personIds.getFirst(), 0)))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/auth/bootstrap")
+                        .header("X-Bootstrap-Secret", "wrong-secret")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body.formatted(personIds.getFirst(), 0)))
+                .andExpect(status().isForbidden());
+        assertThat(dsl.fetchCount(USER_ACCOUNT)).isZero();
+
+        AtomicInteger nextIndex = new AtomicInteger();
+        List<Boolean> results = runConcurrently(personIds.size(), () -> {
+            int index = nextIndex.getAndIncrement();
+            int httpStatus = mockMvc.perform(post("/api/auth/bootstrap")
+                            .header("X-Bootstrap-Secret", "bootstrap-test-secret")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(body.formatted(personIds.get(index), index)))
+                    .andReturn().getResponse().getStatus();
+
+            assertThat(httpStatus).isIn(200, 403);
+            return httpStatus == 200;
+        });
+
+        assertThat(results).containsExactlyInAnyOrder(true, false);
+        assertThat(dsl.selectFrom(USER_ACCOUNT).fetch())
+                .singleElement().satisfies(account -> {
+                    assertThat(account.getRole()).isEqualTo("OWNER");
+                    assertThat(account.getIsActive()).isTrue();
+                });
+    }
+
+    @Test
+    void existingJwtLosesAccessWhenAccountIsDeactivatedOrDeleted() throws Exception {
+        String token = bearerToken("WORKER");
+        mockMvc.perform(get("/warehouses").header("Authorization", token))
+                .andExpect(status().isOk());
+
+        dsl.update(USER_ACCOUNT).set(USER_ACCOUNT.IS_ACTIVE, false).execute();
+        mockMvc.perform(get("/warehouses").header("Authorization", token))
+                .andExpect(status().isForbidden());
+
+        dsl.deleteFrom(USER_ACCOUNT).execute();
+        mockMvc.perform(get("/warehouses").header("Authorization", token))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     void workerCanReadWarehouses() throws Exception {
         mockMvc.perform(get("/warehouses")
                         .header("Authorization", bearerToken("WORKER")))
@@ -2180,7 +2236,11 @@ class CafehelpApplicationTests {
     }
 
     private String bearerToken(String role) {
-        return "Bearer " + jwtService.generateToken(role.toLowerCase(), 1, 1, role);
+        String username = role.toLowerCase();
+        var account = dsl.selectFrom(USER_ACCOUNT).where(USER_ACCOUNT.USERNAME.eq(username)).fetchOne();
+        int personId = account == null ? createPerson(username) : account.getPersonid();
+        int accountId = account == null ? createAccount(personId, username, role) : account.getId();
+        return "Bearer " + jwtService.generateToken(username, accountId, personId, role);
     }
 
     private OrderFixture createOrderFixture(double stockQty, double requiredQty) {

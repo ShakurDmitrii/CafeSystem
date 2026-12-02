@@ -60,7 +60,7 @@ public class SecurityConfig {
                                 "/api/vk-bot/**",
                                 "/error"
                         ).permitAll()
-                        .requestMatchers("/api/auth/me").authenticated()
+                        .requestMatchers("/api/auth/me").hasAnyRole("WORKER", "OWNER")
 
                         // Изображения доступны на чтение по непредсказуемому UUID,
                         // загрузка и любые будущие операции изменения — только OWNER.
@@ -75,6 +75,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/supplier/**").hasRole("OWNER")
                         .requestMatchers("/api/consignmentNote/**").hasRole("OWNER")
                         .requestMatchers("/api/consProduct/**").hasRole("OWNER")
+                        .requestMatchers(HttpMethod.GET, "/api/ml/data/sales").hasAnyRole("OWNER", "SERVICE")
                         .requestMatchers("/api/ml/**").hasRole("OWNER")
                         .requestMatchers("/api/analytics/**").hasRole("OWNER")
                         .requestMatchers("/api/tax/**").hasRole("OWNER")
@@ -112,11 +113,13 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/shifts/create", "/api/shifts/open", "/api/shifts/*/close")
                         .hasAnyRole("WORKER", "OWNER")
                         .requestMatchers("/api/shifts/**").hasRole("OWNER")
-                        .requestMatchers("/api/tech-products/**").hasAnyRole("WORKER", "OWNER")
-                        .requestMatchers("/api/preparations/**").hasAnyRole("WORKER", "OWNER")
+                        .requestMatchers(HttpMethod.GET, "/api/tech-products/**", "/api/preparations/**")
+                        .hasAnyRole("WORKER", "OWNER")
+                        .requestMatchers(HttpMethod.POST, "/api/preparations/*/produce").hasAnyRole("WORKER", "OWNER")
+                        .requestMatchers("/api/tech-products/**", "/api/preparations/**").hasRole("OWNER")
 
                         // Любой прочий endpoint backend требует JWT
-                        .anyRequest().authenticated()
+                        .anyRequest().hasAnyRole("WORKER", "OWNER")
                 )
                 .addFilterBefore(serviceTokenAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterAfter(jwtAuthenticationFilter, ServiceTokenAuthenticationFilter.class);

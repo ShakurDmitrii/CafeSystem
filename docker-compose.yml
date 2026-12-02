@@ -5,9 +5,9 @@ services:
     environment:
       POSTGRES_DB: postgres
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: "2002"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-2002}"
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pg_data:/var/lib/postgresql/data
     healthcheck:
@@ -22,9 +22,9 @@ services:
     environment:
       POSTGRES_DB: taxdb
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: "2002"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-2002}"
     ports:
-      - "${TAX_DB_PORT:-5433}:5432"
+      - "127.0.0.1:${TAX_DB_PORT:-5433}:5432"
     volumes:
       - tax_pg_data:/var/lib/postgresql/data
     healthcheck:
@@ -48,10 +48,10 @@ services:
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/postgres
       SPRING_DATASOURCE_USERNAME: postgres
-      SPRING_DATASOURCE_PASSWORD: "2002"
+      SPRING_DATASOURCE_PASSWORD: "${POSTGRES_PASSWORD:-2002}"
       TAX_DATASOURCE_URL: jdbc:postgresql://tax_db:5432/taxdb
       TAX_DATASOURCE_USERNAME: postgres
-      TAX_DATASOURCE_PASSWORD: "2002"
+      TAX_DATASOURCE_PASSWORD: "${POSTGRES_PASSWORD:-2002}"
       TAX_DISPATCH_MODE: "${TAX_PROVIDER:-SAFE}"
       TAX_DISPATCH_SOURCE_SYSTEM: "${TAX_SOURCE_SYSTEM:-cafehelp}"
       TAX_DISPATCH_PARTNER_BASE_URL: "${TAX_PARTNER_BASE_URL:-}"
@@ -65,6 +65,7 @@ services:
       VK_GROUP_ID: "${VK_GROUP_ID:-}"
       INTERNAL_SERVICE_TOKEN: "${INTERNAL_SERVICE_TOKEN:?INTERNAL_SERVICE_TOKEN is required}"
       INTERNAL_API_CONTRACT_VERSION: "${INTERNAL_API_CONTRACT_VERSION:-1}"
+      APP_BOOTSTRAP_SECRET: "${APP_BOOTSTRAP_SECRET:-}"
       SECURITY_JWT_SECRET: "${SECURITY_JWT_SECRET:?SECURITY_JWT_SECRET is required}"
       # URLs to Python service must use docker DNS name (not localhost).
       # Spring relaxed binding will map these env vars to properties:
