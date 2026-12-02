@@ -62,6 +62,7 @@ public class InventoryShiftReportService {
     private static final Field<java.math.BigDecimal> MOVEMENT_QTY_IN = DSL.field(DSL.name("qty_in"), java.math.BigDecimal.class);
     private static final Field<java.math.BigDecimal> MOVEMENT_QTY_OUT = DSL.field(DSL.name("qty_out"), java.math.BigDecimal.class);
     private static final Field<String> MOVEMENT_SOURCE_TYPE = DSL.field(DSL.name("source_type"), String.class);
+    private static final Field<Integer> MOVEMENT_SOURCE_ID = DSL.field(DSL.name("source_id"), Integer.class);
 
     private static final org.jooq.Table<?> REPORT = DSL.table(DSL.name("sales", "inventory_shift_report"));
     private static final Field<Integer> REPORT_ID = DSL.field(DSL.name("id"), Integer.class);
@@ -384,13 +385,27 @@ public class InventoryShiftReportService {
         Map<Integer, Double> outByProduct = new HashMap<>();
         Map<Integer, Double> soldByProduct = new HashMap<>();
         List<StockEvent> events = new ArrayList<>();
+        // Списание отменённого (возвращённого) заказа остаётся физическим расходом, но не продажей.
+        Set<Integer> cancelledOrderIds = new java.util.HashSet<>(dsl.select(Order.ORDER.ORDERID)
+                .from(Order.ORDER)
+                .where(ORDER_CANCELLED_AT.isNotNull())
+                .and(Order.ORDER.ORDERID.in(
+                        DSL.select(MOVEMENT_SOURCE_ID)
+                                .from(STOCK_MOVEMENTS)
+                                .where(MOVEMENT_WAREHOUSE_ID.eq(warehouseId))
+                                .and(MOVEMENT_SOURCE_TYPE.eq("order"))
+                                .and(MOVEMENT_DATE.ge(window.start()))
+                                .and(MOVEMENT_DATE.le(window.end()))
+                ))
+                .fetch(Order.ORDER.ORDERID));
 
         dsl.select(
                         MOVEMENT_PRODUCT_ID,
                         MOVEMENT_DATE,
                         MOVEMENT_QTY_IN,
                         MOVEMENT_QTY_OUT,
-                        MOVEMENT_SOURCE_TYPE
+                        MOVEMENT_SOURCE_TYPE,
+                        MOVEMENT_SOURCE_ID
                 )
                 .from(STOCK_MOVEMENTS)
                 .where(MOVEMENT_WAREHOUSE_ID.eq(warehouseId))
@@ -412,7 +427,8 @@ public class InventoryShiftReportService {
                         events.add(StockEvent.movement(productId, timestamp, qtyIn));
                     }
                     if (qtyOut > EPS) {
-                        if ("order".equalsIgnoreCase(record.get(MOVEMENT_SOURCE_TYPE))) {
+                        if ("order".equalsIgnoreCase(record.get(MOVEMENT_SOURCE_TYPE))
+                                && !cancelledOrderIds.contains(record.get(MOVEMENT_SOURCE_ID))) {
                             soldByProduct.merge(productId, qtyOut, Double::sum);
                             events.add(StockEvent.sale(productId, timestamp, qtyOut));
                         } else {
